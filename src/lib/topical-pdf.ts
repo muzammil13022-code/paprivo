@@ -12,7 +12,9 @@ import {
   mockTestName,
   paperLabel,
   topicalPackName,
+  type TopicalCrop,
   type TopicalMatch,
+  type TopicalQuestion,
   type TopicalSelection,
   type TopicalUnitIndex,
 } from "@/lib/topical";
@@ -171,10 +173,11 @@ export async function buildPack(
   }
 
   y -= 62;
-  const parts = [
+      const parts = [
     isMock
       ? "Part 1 - the questions, newest paper first. Sit them under exam conditions; each page is stamped with the paper and question it belongs to."
       : "Part 1 - the questions, newest paper first. Each page is stamped with the paper and question it belongs to.",
+    "Questions Paprivo has cropped print as their own region with the marks they carry; papers without a crop keep their original pages.",
   ];
   if (selection.includeMarkSchemes) {
     parts.push(
@@ -223,29 +226,133 @@ export async function buildPack(
     }
   });
 
+  // A question with a measured crop prints only its own region of the paper;
+  // everything else is still copied page for page, so one pack can mix both.
+  const CROP_MARGIN = 40;
+  const CROP_TOP = 46;
+  const CROP_FOOT = 44;
+
   for (const item of questionDocs) {
     if (!item) continue;
     const { entry, source } = item;
-    const indexes = entry.pages.map((p) => p - 1).filter((i) => i >= 0 && i < source.getPageCount());
-    const copied = await out.copyPages(source, indexes);
-    copied.forEach((page, i) => {
-      const pageNumber = indexes[i] + 1;
-      const owners = entry.paper.questions.filter((q) => pageNumber >= q.from && pageNumber <= q.to);
-      const label = `${entry.paper.id.replace(/\|/g, " ")} - ${owners.map((q) => `Q${q.q}`).join(", ")}`;
-      const { width } = page.getSize();
+    const sourcePages = source.getPageCount();
+    const questions = entry.questions;
+    const hasCrop = (question: TopicalQuestion) =>
+      Boolean(
+        question.crop?.length &&
+          question.crop.every(
+            (box) =>
+              box.page >= 1 &&
+              box.page <= sourcePages &&
+              source.getPage(box.page - 1).getRotation().angle === 0,
+          ),
+      );
+
+    type Step =
+      | { kind: "crop"; question: TopicalQuestion; box: TopicalCrop }
+      | { kind: "page"; page: number };
+    const plan: Step[] = [];
+    const indexes: number[] = [];
+    const queued = new Set<number>();
+    for (const question of questions) {
+      if (hasCrop(question)) {
+        for (const box of question.crop as TopicalCrop[]) plan.push({ kind: "crop", question, box });
+        continue;
+      }
+      for (let page = question.from; page <= question.to; page++) {
+        if (page < 1 || page > sourcePages || queued.has(page)) continue;
+        queued.add(page);
+        indexes.push(page - 1);
+        plan.push({ kind: "page", page });
+      }
+    }
+
+    const copied = indexes.length > 0 ? await out.copyPages(source, indexes) : [];
+    let nextCopied = 0;
+    for (const step of plan) {
+      if (step.kind === "page") {
+        const page = copied[nextCopied++];
+        if (!page) continue;
+        const owners = questions.filter(
+          (question) => !hasCrop(question) && step.page >= question.from && step.page <= question.to,
+        );
+        const label = `${entry.paper.id.replace(/\|/g, " ")} - ${owners.map((q) => `Q${q.q}`).join(", ")}`;
+        const { width } = page.getSize();
+        page.drawText(label, { x: 34, y: 14, size: STAMP_SIZE, font: body, color: graphite, opacity: 0.85 });
+        page.drawLine({
+          start: { x: 34, y: 24 },
+          end: {
+            x: Math.min(width - 34, 34 + body.widthOfTextAtSize(label, STAMP_SIZE) + 6),
+            y: 24,
+          },
+          thickness: 0.4,
+          color: graphite,
+          opacity: 0.4,
+        });
+        out.addPage(page);
+        continue;
+      }
+
+      const { question, box } = step;
+      const sourcePage = source.getPage(box.page - 1);
+      // The measured rectangles are relative to the printed page; a PDF page's
+      // user space can start at its crop box origin instead of (0, 0).
+      const pageOrigin = sourcePage.getCropBox();
+      const embedded = await out.embedPage(sourcePage, {
+        left: box.left + pageOrigin.x,
+        bottom: box.bottom + pageOrigin.y,
+        right: box.right + pageOrigin.x,
+        top: box.top + pageOrigin.y,
+      });
+      const boxWidth = Math.max(1, box.right - box.left);
+      const boxHeight = Math.max(1, box.top - box.bottom);
+      const page = out.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+      const scale = Math.min(
+        (PAGE_WIDTH - CROP_MARGIN * 2) / boxWidth,
+        (PAGE_HEIGHT - CROP_TOP - CROP_FOOT - 34) / boxHeight,
+        1.35,
+      );
+      const drawWidth = boxWidth * scale;
+      const drawHeight = boxHeight * scale;
+      const top = PAGE_HEIGHT - CROP_TOP;
+      page.drawPage(embedded, {
+        x: (PAGE_WIDTH - drawWidth) / 2,
+        y: top - drawHeight,
+        xScale: scale,
+        yScale: scale,
+      });
+
+      // The crop stops above the printed marks total, so the label carries it.
+      const label = `${entry.paper.id.replace(/\|/g, " ")} - Q${question.q}${
+        question.marks > 0 ? ` - ${question.marks} marks` : ""
+      }`;
       page.drawText(label, { x: 34, y: 14, size: STAMP_SIZE, font: body, color: graphite, opacity: 0.85 });
       page.drawLine({
         start: { x: 34, y: 24 },
         end: {
-          x: Math.min(width - 34, 34 + body.widthOfTextAtSize(label, STAMP_SIZE) + 6),
+          x: Math.min(PAGE_WIDTH - 34, 34 + body.widthOfTextAtSize(label, STAMP_SIZE) + 6),
           y: 24,
         },
         thickness: 0.4,
         color: graphite,
         opacity: 0.4,
       });
-      out.addPage(page);
-    });
+
+      // Writing space under the last part of the question — the ruled lines the
+      // printed paper has and the crop leaves out.
+      const boxes = question.crop ?? [];
+      if (boxes[boxes.length - 1] === box) {
+        for (let line = top - drawHeight - 26; line > 58; line -= 18) {
+          page.drawLine({
+            start: { x: CROP_MARGIN + 6, y: line },
+            end: { x: PAGE_WIDTH - CROP_MARGIN - 6, y: line },
+            thickness: 0.4,
+            color: rule,
+            opacity: 0.75,
+          });
+        }
+      }
+    }
   }
 
   if (selection.includeMarkSchemes) {

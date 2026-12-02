@@ -256,7 +256,7 @@ export function MockTestMaker({ units }: { units: TopicalUnitOption[] }) {
   const ready = Boolean(index && hasChoice && match.questionCount > 0 && !building);
   const estimatedMb = Math.max(
     1,
-    Math.round((match.pageCount * 0.25 + (includeMarkSchemes ? match.papers.length * 0.6 : 0)) * 10) / 10,
+    Math.round((match.pageCount * 0.15 + (includeMarkSchemes ? match.papers.length * 0.6 : 0)) * 10) / 10,
   );
 
   function clearBuilt() {
@@ -1076,8 +1076,10 @@ export function MockTestMaker({ units }: { units: TopicalUnitOption[] }) {
           </div>
 
           <p className="border-t border-card-border px-5 py-3 text-[11px] leading-relaxed text-muted">
-            Questions are reproduced from Pearson Edexcel International A Level past papers for personal
-            revision. Every page is stamped with the paper and question it came from.
+            Questions Paprivo has cropped print as their own region with their marks; papers without a
+            crop keep their original pages. Questions are reproduced from Pearson Edexcel International A
+            Level past papers for personal revision. Every page is stamped with the paper and question it
+            came from.
           </p>
         </aside>
       </div>

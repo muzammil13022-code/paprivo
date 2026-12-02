@@ -10,6 +10,7 @@
     "papers": "node scripts/fetch-papers.mjs",
     "question-pages": "node scripts/build-question-pages.mjs",
     "topical-index": "node scripts/build-topical-index.mjs",
+    "topical-crops": "python scripts/topical-crops.py && node scripts/build-topical-question-crops.mjs",
     "topical-fetch": "node scripts/fetch-question-text.mjs",
     "topical-check": "node scripts/validate-topical.mjs"
   },

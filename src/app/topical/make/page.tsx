@@ -53,8 +53,9 @@ export default function MakeTopicalPage() {
         </div>
         <p className="max-w-2xl text-muted">
           Pick a unit and its topics, set the years, and get one PDF of every past-paper question on
-          those topics — newest first, each page stamped with the paper it came from. Add the mark
-          schemes and you have a full revision pack in a couple of minutes.
+          those topics — newest first, each question printed from its own crop where Paprivo has it and
+          stamped with the paper it came from. Add the mark schemes and you have a full revision pack
+          in a couple of minutes.
         </p>
         <p className="max-w-2xl text-xs text-muted">
           {questionCount.toLocaleString("en-GB")} questions indexed across {units.length} units. Papers

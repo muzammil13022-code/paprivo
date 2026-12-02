@@ -210,7 +210,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
   const ready = Boolean(index && pickCount > 0 && match.questionCount > 0 && !building);
   const estimatedMb = Math.max(
     1,
-    Math.round((match.pageCount * 0.25 + (includeMarkSchemes ? match.papers.length * 0.6 : 0)) * 10) / 10,
+    Math.round((match.pageCount * 0.15 + (includeMarkSchemes ? match.papers.length * 0.6 : 0)) * 10) / 10,
   );
 
   async function handleBuild() {
@@ -814,8 +814,9 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
           </div>
 
           <p className="border-t border-card-border px-5 py-3 text-[11px] leading-relaxed text-muted">
-            Every page is stamped with its paper and question. Topic tags come from the wording of each
-            question — check the mark scheme before you trust a tag.
+            Questions Paprivo has cropped print as their own region with their marks; papers without a
+            crop keep their original pages. Every page is stamped with its paper and question. Topic tags
+            come from the wording of each question — check the mark scheme before you trust a tag.
           </p>
         </aside>
       </div>
