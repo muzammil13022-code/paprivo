@@ -18,8 +18,9 @@ import { buildPack } from "@/lib/topical-pdf";
  *
  * `marks` is the paper length to fill; `qty` caps how many questions come from
  * one section or specification point (`<id>:<n>`); `questions` is the number of
- * questions to stop at; `strict=1` keeps only questions wholly inside the picks,
- * and `random=1` draws a different set on each build (`seed` makes the browser
+ * questions to stop at; `strict=1` keeps only questions wholly inside the picks;
+ * `difficulty=Easy,Hard` keeps only questions tagged with those levels; and
+ * `random=1` draws a different set on each build (`seed` makes the browser
  * preview and this PDF agree).
  *
  * Builds one PDF: either every indexed past-paper question on the chosen
@@ -84,6 +85,12 @@ export async function GET(request: NextRequest) {
   const markTarget = Number(params.get("marks"));
   const questionTarget = Number(params.get("questions"));
   const strict = params.get("strict") === "1";
+  const difficulty = (params.get("difficulty") ?? "")
+    .split(",")
+    .map((level) => level.trim())
+    .filter((level): level is "Easy" | "Medium" | "Hard" =>
+      level === "Easy" || level === "Medium" || level === "Hard",
+    );
   const randomise = params.get("random") === "1";
   const seed = Number(params.get("seed"));
 
@@ -129,6 +136,7 @@ export async function GET(request: NextRequest) {
     questionTarget:
       Number.isFinite(questionTarget) && questionTarget > 0 ? questionTarget : undefined,
     strict,
+    difficulty,
     randomise,
     seed: Number.isFinite(seed) && seed > 0 ? seed : 0,
     quotas,

@@ -5,6 +5,9 @@ import {
   matchQuestions,
   paperLabel,
   topicalPackName,
+  type TopicalDifficulty,
+  type TopicalMatch,
+  type TopicalSelection,
   type TopicalSpecPoint,
   type TopicalUnitIndex,
 } from "@/lib/topical";
@@ -27,6 +30,14 @@ const SESSION_LABEL: Record<string, string> = {
 };
 
 const QUESTION_PRESETS = [30, 50, 100];
+
+const EMPTY_MATCH: TopicalMatch = {
+  papers: [],
+  questionCount: 0,
+  marks: 0,
+  pageCount: 0,
+  sharedPagePapers: 0,
+};
 
 /** A fresh draw for the random picker; 0 means "draw a new set on every build". */
 function drawSeed(): number {
@@ -74,6 +85,8 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
   // A different question set on every build, seeded so preview and PDF agree.
   const [randomise, setRandomise] = useState(false);
   const [seed, setSeed] = useState(1);
+  // null keeps every question; a level only takes questions tagged with it.
+  const [difficulty, setDifficulty] = useState<TopicalDifficulty | null>(null);
   const [openTopics, setOpenTopics] = useState<string[]>([]);
   const [topicQuery, setTopicQuery] = useState("");
   const [fromYear, setFromYear] = useState(0);
@@ -144,26 +157,8 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
     );
   }, [index]);
 
-  const match = useMemo(
-    () =>
-      index
-        ? matchQuestions(index, {
-            topics,
-            points,
-            fromYear,
-            toYear,
-            sessions,
-            includeMarkSchemes,
-            quotas,
-            markTarget,
-            questionTarget,
-            strict,
-            randomise,
-            seed,
-          })
-        : { papers: [], questionCount: 0, marks: 0, pageCount: 0, sharedPagePapers: 0 },
-    [
-      index,
+  const selection = useMemo<TopicalSelection>(
+    () => ({
       topics,
       points,
       fromYear,
@@ -174,9 +169,39 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       markTarget,
       questionTarget,
       strict,
+      difficulty: difficulty ? [difficulty] : [],
+      randomise,
+      seed,
+    }),
+    [
+      topics,
+      points,
+      fromYear,
+      toYear,
+      sessions,
+      includeMarkSchemes,
+      quotas,
+      markTarget,
+      questionTarget,
+      strict,
+      difficulty,
       randomise,
       seed,
     ],
+  );
+
+  const match = useMemo(
+    () => (index ? matchQuestions(index, selection) : EMPTY_MATCH),
+    [index, selection],
+  );
+  // The same picks without the mark cap, so the copy can tell a mark limit
+  // that trimmed the pack from picks that had no more questions to give.
+  const uncappedMatch = useMemo(
+    () =>
+      index && markTarget > 0
+        ? matchQuestions(index, { ...selection, markTarget: 0 })
+        : match,
+    [index, selection, markTarget, match],
   );
 
   const selectedTopicNames = (unit?.topics ?? [])
@@ -263,6 +288,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       if (markTarget > 0) params.set("marks", String(markTarget));
       if (questionTarget > 0) params.set("questions", String(questionTarget));
       if (strict) params.set("strict", "1");
+      if (difficulty) params.set("difficulty", difficulty);
       if (randomise) {
         params.set("random", "1");
         params.set("seed", String(seed));
@@ -678,7 +704,11 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
               <p className="text-xs text-muted">
                 {questionTarget > 0
                   ? `The pack stops at ${match.questionCount} of ${questionTarget} questions, spread over your picks so no one section fills it.${
-                      match.questionCount < questionTarget ? " Your picks ran out first." : ""
+                      match.questionCount >= questionTarget
+                        ? ""
+                        : uncappedMatch.questionCount > match.questionCount
+                          ? ` The ${markTarget}-mark limit trimmed it to ${match.marks} marks.`
+                          : " That is every question your filters leave."
                     }`
                   : "All matching questions, however many that is. Pick a total to build an exam-length paper."}
               </p>
@@ -724,6 +754,45 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                   Draw a new set
                 </button>
               )}
+            </div>
+            <div className="space-y-2 border-t border-card-border px-5 py-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-muted">Difficulty</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    aria-pressed={difficulty === null}
+                    onClick={() => setDifficulty(null)}
+                    className={`border px-2.5 py-1 text-xs ${
+                      difficulty === null
+                        ? "border-marker bg-marker/10 text-ink"
+                        : "border-card-border text-muted"
+                    }`}
+                  >
+                    Any
+                  </button>
+                  {(["Easy", "Medium", "Hard"] as const).map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      aria-pressed={difficulty === level}
+                      onClick={() => setDifficulty(difficulty === level ? null : level)}
+                      className={`border px-2.5 py-1 text-xs ${
+                        difficulty === level
+                          ? "border-marker bg-marker/10 text-ink"
+                          : "border-card-border text-muted"
+                      }`}
+                    >
+                      {level}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="text-xs text-muted">
+                {difficulty
+                  ? `Only the ${match.questionCount} questions Paprivo tags as ${difficulty} on your picks — the tag is read from each question's marks and its place in the paper, nudged by its command words, so treat it as a guide.`
+                  : "Any difficulty. Pick a level to build a paper of just those questions — Paprivo reads each question's marks, its place in the paper and its command words, not a Pearson rating."}
+              </p>
             </div>
             <div className="grid gap-5 px-5 py-4 sm:grid-cols-2">
               <div>
@@ -911,6 +980,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                     ? "every matching question"
                     : null,
                 markTarget > 0 ? `${match.marks} of ${markTarget} target marks` : null,
+                difficulty ? `${difficulty} only` : null,
                 strict ? "strict mode" : null,
                 randomise ? "random set" : null,
               ]

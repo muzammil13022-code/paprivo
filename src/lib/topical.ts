@@ -23,6 +23,14 @@ export interface TopicalCrop {
   top: number;
 }
 
+/**
+ * An estimated difficulty, tagged by scripts/build-topical-difficulty.mjs from
+ * the question's mark tariff and its place in the paper, nudged by its command
+ * words. Pearson publishes no such label, so it is a guide rather than an exam
+ * board rating.
+ */
+export type TopicalDifficulty = "Easy" | "Medium" | "Hard";
+
 export interface TopicalQuestion {
   q: number;
   /** 1-based inclusive page range in the source question paper. */
@@ -38,6 +46,8 @@ export interface TopicalQuestion {
    * rectangles instead of copying the whole `from`-`to` pages.
    */
   crop?: TopicalCrop[];
+  /** Missing when the workbook carries no text for this question. */
+  difficulty?: TopicalDifficulty;
 }
 
 /** One line of a specification section, with the questions that match it. */
@@ -101,6 +111,8 @@ export interface TopicalSelection {
   questionTarget?: number;
   /** Keep only questions that sit wholly inside the picks (strict mode). */
   strict?: boolean;
+  /** Keep only questions tagged with one of these difficulties. */
+  difficulty?: TopicalDifficulty[];
   /** Draw the questions at random instead of taking the newest first. */
   randomise?: boolean;
   /** Seed for the random draw, so the preview and the PDF agree. */
@@ -153,6 +165,7 @@ export function matchQuestions(index: TopicalUnitIndex, selection: TopicalSelect
   const keys = [...selection.topics, ...(selection.points ?? [])];
 
   const strict = selection.strict === true;
+  const levels = new Set(selection.difficulty ?? []);
   const hits: Hit[] = [];
   for (const paper of newestFirst(index.papers)) {
     if (paper.year < selection.fromYear || paper.year > selection.toYear) continue;
@@ -165,6 +178,9 @@ export function matchQuestions(index: TopicalUnitIndex, selection: TopicalSelect
         ...(question.points ?? []).filter((p) => wantedPoints.has(p)),
       ];
       if (hitKeys.length === 0) continue;
+      // An untagged question only appears under "Any": its difficulty is
+      // unknown, so it cannot be claimed as Easy, Medium or Hard.
+      if (levels.size > 0 && (!question.difficulty || !levels.has(question.difficulty))) continue;
       if (strict && !strictlyPicked(question, wanted, wantedPoints)) continue;
       hits.push({ paper, question, keys: hitKeys });
     }

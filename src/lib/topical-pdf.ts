@@ -155,6 +155,17 @@ export async function buildPack(
     }
   }
 
+  if (selection.difficulty?.length) {
+    cover.drawText(`DIFFICULTY - ${selection.difficulty.join(" / ")}`, {
+      x: MARGIN,
+      y,
+      size: 9,
+      font: bold,
+      color: marker,
+    });
+    y -= 18;
+  }
+
   y -= 16;
   cover.drawRectangle({ x: MARGIN, y, width: PAGE_WIDTH - MARGIN * 2, height: 0.8, color: rule });
   y -= 30;
