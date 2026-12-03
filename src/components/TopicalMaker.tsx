@@ -115,7 +115,12 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
   const [showQuestions, setShowQuestions] = useState(false);
 
   const [building, setBuilding] = useState(false);
-  const [built, setBuilt] = useState<{ name: string; mb: number; params: string } | null>(null);
+  const [built, setBuilt] = useState<{
+    name: string;
+    mb: number;
+    params: string;
+    skipped: number;
+  } | null>(null);
   const [buildError, setBuildError] = useState<string | null>(null);
 
   // Switching subject lands on that subject's first unit.
@@ -319,6 +324,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       if (qty.length > 0) params.set("qty", qty.map(([id, n]) => `${id}:${n}`).join(","));
       const res = await fetch(`/api/topical?${params.toString()}`);
       if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+      const skipped = Number(res.headers.get("x-skipped") ?? 0);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const name = topicalPackName(index, [...selectedTopicNames, ...selectedPointNames]);
@@ -330,7 +336,12 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setBuilt({ name, mb: Math.round((blob.size / 1_048_576) * 10) / 10, params: query });
+      setBuilt({
+        name,
+        mb: Math.round((blob.size / 1_048_576) * 10) / 10,
+        params: query,
+        skipped: Number.isFinite(skipped) ? skipped : 0,
+      });
       setSaved(
         saveTopical({
           params: query,
@@ -1046,6 +1057,12 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
               <div className="border border-card-border bg-white/60 px-3 py-2.5">
                 <p className="text-xs font-medium">Your PDF ({built.mb} MB)</p>
                 <p className="mt-0.5 break-words text-[11px] text-muted">{built.name}</p>
+                {built.skipped > 0 && (
+                  <p className="mt-1 text-[11px] text-marker">
+                    {built.skipped} page{built.skipped === 1 ? "" : "s"} could not be isolated
+                    exactly and {built.skipped === 1 ? "was" : "were"} left out.
+                  </p>
+                )}
                 <a
                   href={paperHref(built.params)}
                   className="mt-1.5 inline-block text-[11px] underline underline-offset-4 decoration-card-border-strong hover:decoration-marker"

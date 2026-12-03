@@ -41,6 +41,31 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   ]);
 }
 
+/**
+ * Each question's own rows of every mark scheme, measured once by
+ * scripts/topical-ms-crops.py and served from public/. A scheme without
+ * measured rows is skipped, never printed whole: the pack shows the scheme
+ * for a question, not the 20-33 page document it lives in.
+ */
+async function loadMsCrops(
+  origin: string,
+): Promise<Record<string, Record<string, TopicalCrop[]>>> {
+  try {
+    const res = await withTimeout(
+      fetch(new URL("/topical-ms-crops.json", origin), { cache: "no-store" }),
+      20_000,
+      "mark-scheme index",
+    );
+    if (!res.ok) return {};
+    const data = (await res.json()) as {
+      papers?: Record<string, Record<string, TopicalCrop[]>>;
+    };
+    return data.papers ?? {};
+  } catch {
+    return {};
+  }
+}
+
 async function fetchDoc(origin: string, url: string): Promise<Uint8Array> {
   const target = new URL(`/api/doc?u=${encodeURIComponent(url)}`, origin);
   const res = await withTimeout(fetch(target, { cache: "no-store" }), 50_000, "document download");
@@ -75,6 +100,19 @@ export async function buildPack(
   const marker = rgb(0.66, 0.14, 0.11);
   const rule = rgb(0.82, 0.79, 0.71);
   const paper = rgb(0.97, 0.95, 0.91);
+
+  const schemeCrops = selection.includeMarkSchemes ? await loadMsCrops(origin) : {};
+  let schemePages = 0;
+  let schemeMissing = 0;
+  for (const entry of match.papers) {
+    if (!entry.paper.ms) continue;
+    for (const question of entry.questions) {
+      const boxes = schemeCrops[entry.paper.ms]?.[String(question.q)];
+      if (boxes?.length) schemePages += boxes.length;
+      else schemeMissing += 1;
+    }
+  }
+  const pagesInPack = match.pageCount + schemePages;
 
   const out = await PDFDocument.create();
   const body = await out.embedFont(StandardFonts.Helvetica);
@@ -174,7 +212,16 @@ export async function buildPack(
     [String(match.papers.length), match.papers.length === 1 ? "paper" : "papers"],
     [String(match.questionCount), match.questionCount === 1 ? "question" : "questions"],
     [String(match.marks), "marks"],
-    [String(match.pageCount), match.pageCount === 1 ? "question page" : "question pages"],
+    [
+      String(pagesInPack + (selection.includeMarkSchemes ? 1 : 0)),
+      selection.includeMarkSchemes
+        ? pagesInPack + 1 === 1
+          ? "page"
+          : "pages"
+        : pagesInPack === 1
+          ? "question page"
+          : "question pages",
+    ],
   ];
   let x = MARGIN;
   for (const [value, label] of stats) {
@@ -192,8 +239,15 @@ export async function buildPack(
   ];
   if (selection.includeMarkSchemes) {
     parts.push(
-      "Part 2 - the complete mark scheme for every paper used, so each question can be checked in its own scheme.",
+      "Part 2 - each question's own rows of the mark scheme, cropped from it so you only see the scheme for that question.",
     );
+    if (schemeMissing > 0) {
+      parts.push(
+        `${schemeMissing} question${schemeMissing === 1 ? "" : "s"} has no measured mark-scheme rows, so ${
+          schemeMissing === 1 ? "its scheme is" : "their schemes are"
+        } left out.`,
+      );
+    }
   }
   if (isMock && !selection.includeMarkSchemes) {
     parts.push(
@@ -377,11 +431,18 @@ export async function buildPack(
       match.papers.filter((entry) => entry.paper.ms),
       6,
       async (entry) => {
+        const key = entry.paper.ms as string;
+        const crops = schemeCrops[key];
+        const wanted = entry.questions.filter((question) => crops?.[String(question.q)]?.length);
+        if (!crops || wanted.length === 0) {
+          skipped.push(`mark scheme ${paperLabel(entry.paper)} (no measured rows)`);
+          return null;
+        }
         try {
-          const source = await PDFDocument.load(await fetchDoc(origin, entry.paper.ms as string), {
+          const source = await PDFDocument.load(await fetchDoc(origin, key), {
             ignoreEncryption: true,
           });
-          return { entry, source };
+          return { entry, source, crops, wanted };
         } catch (error) {
           skipped.push(
             `mark scheme ${paperLabel(entry.paper)} (${error instanceof Error ? error.message : "failed"})`,
@@ -393,20 +454,63 @@ export async function buildPack(
 
     for (const item of schemes) {
       if (!item) continue;
-      const { entry, source } = item;
-      const copied = await out.copyPages(source, source.getPageIndices());
-      for (const page of copied) {
-        const label = `${entry.paper.id.replace(/\|/g, " ")} - mark scheme`;
-        const origin = page.getCropBox();
-        page.drawText(label, {
-          x: 34 + origin.x,
-          y: 14 + origin.y,
-          size: STAMP_SIZE,
-          font: body,
-          color: graphite,
-          opacity: 0.85,
-        });
-        out.addPage(page);
+      const { entry, source, crops, wanted } = item;
+      const sourcePages = source.getPageCount();
+      for (const question of wanted) {
+        let printed = 0;
+        for (const box of crops[String(question.q)] ?? []) {
+          if (box.page < 1 || box.page > sourcePages) continue;
+          const sourcePage = source.getPage(box.page - 1);
+          if (sourcePage.getRotation().angle !== 0) continue;
+          // The measured rectangles are relative to the printed page, which
+          // can start at its crop box origin like a question paper.
+          const pageOrigin = sourcePage.getCropBox();
+          const embedded = await out.embedPage(sourcePage, {
+            left: box.left + pageOrigin.x,
+            bottom: box.bottom + pageOrigin.y,
+            right: box.right + pageOrigin.x,
+            top: box.top + pageOrigin.y,
+          });
+          const boxWidth = Math.max(1, box.right - box.left);
+          const boxHeight = Math.max(1, box.top - box.bottom);
+          const page = out.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+          const scale = Math.min(
+            (PAGE_WIDTH - CROP_MARGIN * 2) / boxWidth,
+            (PAGE_HEIGHT - CROP_TOP - CROP_FOOT - 34) / boxHeight,
+            1.35,
+          );
+          const drawWidth = boxWidth * scale;
+          const drawHeight = boxHeight * scale;
+          page.drawPage(embedded, {
+            x: (PAGE_WIDTH - drawWidth) / 2,
+            y: PAGE_HEIGHT - CROP_TOP - drawHeight,
+            xScale: scale,
+            yScale: scale,
+          });
+          const label = `${entry.paper.id.replace(/\|/g, " ")} - Q${question.q} - mark scheme`;
+          page.drawText(label, {
+            x: 34,
+            y: 14,
+            size: STAMP_SIZE,
+            font: body,
+            color: graphite,
+            opacity: 0.85,
+          });
+          page.drawLine({
+            start: { x: 34, y: 24 },
+            end: {
+              x: Math.min(PAGE_WIDTH - 34, 34 + body.widthOfTextAtSize(label, STAMP_SIZE) + 6),
+              y: 24,
+            },
+            thickness: 0.4,
+            color: graphite,
+            opacity: 0.4,
+          });
+          printed += 1;
+        }
+        if (printed === 0) {
+          skipped.push(`mark scheme ${paperLabel(entry.paper)} Q${question.q} (no printable rows)`);
+        }
       }
     }
   }
