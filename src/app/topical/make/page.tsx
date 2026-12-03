@@ -52,11 +52,12 @@ export default function MakeTopicalPage() {
           </p>
         </div>
         <p className="max-w-2xl text-muted">
-          Pick a unit and its topics, then set the paper length: every matching question, a question
-          total, a mark total, or both. Narrow it by difficulty, keep strict mode to questions wholly
-          inside what you picked, and randomise for a different set each time. Every question is printed
-          from its own crop where Paprivo has it and stamped with the paper it came from; add the mark
-          schemes and you have a full revision pack in a couple of minutes.
+          Pick a unit and its topics, then set the paper length: a question total (30 by default), a
+          mark total, or both. Narrow it by difficulty, keep strict mode to questions wholly inside what
+          you picked, and randomise for a different set each time. Every question is printed from its
+          own crop where Paprivo has it and stamped with the paper it came from; add the mark schemes
+          and you have a full revision pack in a couple of minutes. Built papers are kept in My papers
+          on this device, each with a link you can share — the link rebuilds the same PDF.
         </p>
         <p className="max-w-2xl text-xs text-muted">
           Difficulty is Paprivo&apos;s own guide — each question&apos;s marks and its place in the

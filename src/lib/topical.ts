@@ -178,9 +178,15 @@ export function matchQuestions(index: TopicalUnitIndex, selection: TopicalSelect
         ...(question.points ?? []).filter((p) => wantedPoints.has(p)),
       ];
       if (hitKeys.length === 0) continue;
-      // An untagged question only appears under "Any": its difficulty is
-      // unknown, so it cannot be claimed as Easy, Medium or Hard.
-      if (levels.size > 0 && (!question.difficulty || !levels.has(question.difficulty))) continue;
+      // Choosing all three levels is the maker's "Select all" and filters
+      // nothing; one or two levels keep only those tags.
+      if (
+        levels.size > 0 &&
+        levels.size < 3 &&
+        (!question.difficulty || !levels.has(question.difficulty))
+      ) {
+        continue;
+      }
       if (strict && !strictlyPicked(question, wanted, wantedPoints)) continue;
       hits.push({ paper, question, keys: hitKeys });
     }

@@ -75,8 +75,12 @@ export async function GET(request: NextRequest) {
   }
   if (mode === "papers" && paperIds.length === 0) return fail(400, "Choose at least one paper");
 
-  const fromYear = Number(params.get("from"));
-  const toYear = Number(params.get("to"));
+  // Missing years mean the whole range: `Number(null)` would otherwise read
+  // as year 0 and filter every paper out.
+  const fromValue = params.get("from");
+  const toValue = params.get("to");
+  const fromYear = fromValue !== null && fromValue !== "" ? Number(fromValue) : 0;
+  const toYear = toValue !== null && toValue !== "" ? Number(toValue) : 9999;
   const sessions = (params.get("sessions") ?? "")
     .split(",")
     .map((s) => s.trim())

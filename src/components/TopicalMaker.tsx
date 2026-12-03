@@ -12,6 +12,13 @@ import {
   type TopicalUnitIndex,
 } from "@/lib/topical";
 import { docFileName, previewHref } from "@/lib/docs";
+import {
+  paperHref,
+  readSaved,
+  removeSaved,
+  saveTopical,
+  type SavedTopical,
+} from "@/lib/topical-papers";
 
 export interface TopicalUnitOption {
   code: string;
@@ -29,7 +36,9 @@ const SESSION_LABEL: Record<string, string> = {
   October: "October",
 };
 
-const QUESTION_PRESETS = [30, 50, 100];
+const QUESTION_PRESETS = [10, 30, 50, 100, 150, 200];
+
+const DIFFICULTY_LEVELS: TopicalDifficulty[] = ["Easy", "Medium", "Hard"];
 
 const EMPTY_MATCH: TopicalMatch = {
   papers: [],
@@ -78,15 +87,25 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
   const [quotas, setQuotas] = useState<Record<string, number>>({});
   // 0 keeps every matching question; anything else is the paper length to fill.
   const [markTarget, setMarkTarget] = useState(0);
-  // 0 keeps every matching question; anything else caps the pack by count.
-  const [questionTarget, setQuestionTarget] = useState(0);
+  // 30 questions by default, matching the paper length BestGradez opens with.
+  const [questionTarget, setQuestionTarget] = useState(30);
   // Strict mode drops questions that lean on sections you did not pick.
   const [strict, setStrict] = useState(false);
   // A different question set on every build, seeded so preview and PDF agree.
   const [randomise, setRandomise] = useState(false);
   const [seed, setSeed] = useState(1);
-  // null keeps every question; a level only takes questions tagged with it.
-  const [difficulty, setDifficulty] = useState<TopicalDifficulty | null>(null);
+  // All three levels is "Select all"; one level narrows the pack to it.
+  const [difficulty, setDifficulty] = useState<TopicalDifficulty[]>(DIFFICULTY_LEVELS);
+
+  // My papers: this device's saved selections, read after mount so the
+  // server-rendered markup matches the first client render.
+  const [saved, setSaved] = useState<SavedTopical[]>([]);
+  useEffect(() => {
+    void (async () => {
+      await Promise.resolve();
+      setSaved(readSaved());
+    })();
+  }, []);
   const [openTopics, setOpenTopics] = useState<string[]>([]);
   const [topicQuery, setTopicQuery] = useState("");
   const [fromYear, setFromYear] = useState(0);
@@ -96,7 +115,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
   const [showQuestions, setShowQuestions] = useState(false);
 
   const [building, setBuilding] = useState(false);
-  const [built, setBuilt] = useState<{ name: string; mb: number } | null>(null);
+  const [built, setBuilt] = useState<{ name: string; mb: number; params: string } | null>(null);
   const [buildError, setBuildError] = useState<string | null>(null);
 
   // Switching subject lands on that subject's first unit.
@@ -169,7 +188,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       markTarget,
       questionTarget,
       strict,
-      difficulty: difficulty ? [difficulty] : [],
+      difficulty,
       randomise,
       seed,
     }),
@@ -288,7 +307,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       if (markTarget > 0) params.set("marks", String(markTarget));
       if (questionTarget > 0) params.set("questions", String(questionTarget));
       if (strict) params.set("strict", "1");
-      if (difficulty) params.set("difficulty", difficulty);
+      if (difficulty.length < 3) params.set("difficulty", difficulty.join(","));
       if (randomise) {
         params.set("random", "1");
         params.set("seed", String(seed));
@@ -303,6 +322,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const name = topicalPackName(index, [...selectedTopicNames, ...selectedPointNames]);
+      const query = params.toString();
       const link = document.createElement("a");
       link.href = url;
       link.download = name;
@@ -310,7 +330,19 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setBuilt({ name, mb: Math.round((blob.size / 1_048_576) * 10) / 10 });
+      setBuilt({ name, mb: Math.round((blob.size / 1_048_576) * 10) / 10, params: query });
+      setSaved(
+        saveTopical({
+          params: query,
+          title: name.replace(/\.pdf$/i, ""),
+          questions: match.questionCount,
+          marks: match.marks,
+          papers: match.papers.length,
+          unit: index.unit,
+          unitName: index.name,
+          subjectLabel: index.subjectLabel,
+        }),
+      );
     } catch (error) {
       setBuildError(error instanceof Error ? error.message : "The pack could not be built");
     } finally {
@@ -661,12 +693,12 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                   <input
                     id="topical-count"
                     type="number"
-                    min={0}
-                    max={500}
+                    min={10}
+                    max={200}
                     step={10}
                     value={questionTarget}
                     onChange={(e) =>
-                      setQuestionTarget(Math.max(0, Math.min(500, Number(e.target.value) || 0)))
+                      setQuestionTarget(Math.max(10, Math.min(200, Number(e.target.value) || 10)))
                     }
                     className="w-24 border border-card-border bg-white/70 px-2 py-1.5 text-sm"
                   />
@@ -687,18 +719,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                       {preset}
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    aria-pressed={questionTarget === 0}
-                    onClick={() => setQuestionTarget(0)}
-                    className={`border px-2.5 py-1 text-xs ${
-                      questionTarget === 0
-                        ? "border-marker bg-marker/10 text-ink"
-                        : "border-card-border text-muted"
-                    }`}
-                  >
-                    All
-                  </button>
+
                 </div>
               </div>
               <p className="text-xs text-muted">
@@ -761,24 +782,24 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
-                    aria-pressed={difficulty === null}
-                    onClick={() => setDifficulty(null)}
+                    aria-pressed={difficulty.length === 3}
+                    onClick={() => setDifficulty(DIFFICULTY_LEVELS)}
                     className={`border px-2.5 py-1 text-xs ${
-                      difficulty === null
+                      difficulty.length === 3
                         ? "border-marker bg-marker/10 text-ink"
                         : "border-card-border text-muted"
                     }`}
                   >
-                    Any
+                    Select all
                   </button>
-                  {(["Easy", "Medium", "Hard"] as const).map((level) => (
+                  {DIFFICULTY_LEVELS.map((level) => (
                     <button
                       key={level}
                       type="button"
-                      aria-pressed={difficulty === level}
-                      onClick={() => setDifficulty(difficulty === level ? null : level)}
+                      aria-pressed={difficulty.length === 1 && difficulty[0] === level}
+                      onClick={() => setDifficulty([level])}
                       className={`border px-2.5 py-1 text-xs ${
-                        difficulty === level
+                        difficulty.length === 1 && difficulty[0] === level
                           ? "border-marker bg-marker/10 text-ink"
                           : "border-card-border text-muted"
                       }`}
@@ -789,9 +810,9 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                 </div>
               </div>
               <p className="text-xs text-muted">
-                {difficulty
-                  ? `Only the ${match.questionCount} questions Paprivo tags as ${difficulty} on your picks — the tag is read from each question's marks and its place in the paper, nudged by its command words, so treat it as a guide.`
-                  : "Any difficulty. Pick a level to build a paper of just those questions — Paprivo reads each question's marks, its place in the paper and its command words, not a Pearson rating."}
+                {difficulty.length < 3
+                  ? `Only the ${match.questionCount} questions Paprivo tags as ${difficulty.join(" or ")} on your picks — the tag is read from each question's marks and its place in the paper, nudged by its command words, so treat it as a guide.`
+                  : "Every difficulty. Pick one level to build a paper of just those questions — Paprivo reads each question's marks, its place in the paper and its command words, not a Pearson rating."}
               </p>
             </div>
             <div className="grid gap-5 px-5 py-4 sm:grid-cols-2">
@@ -980,7 +1001,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                     ? "every matching question"
                     : null,
                 markTarget > 0 ? `${match.marks} of ${markTarget} target marks` : null,
-                difficulty ? `${difficulty} only` : null,
+                difficulty.length < 3 ? `${difficulty.join(" + ")} only` : null,
                 strict ? "strict mode" : null,
                 randomise ? "random set" : null,
               ]
@@ -1023,8 +1044,14 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
 
             {built && (
               <div className="border border-card-border bg-white/60 px-3 py-2.5">
-                <p className="text-xs font-medium">Saved your pack ({built.mb} MB)</p>
+                <p className="text-xs font-medium">Your PDF ({built.mb} MB)</p>
                 <p className="mt-0.5 break-words text-[11px] text-muted">{built.name}</p>
+                <a
+                  href={paperHref(built.params)}
+                  className="mt-1.5 inline-block text-[11px] underline underline-offset-4 decoration-card-border-strong hover:decoration-marker"
+                >
+                  View and share this paper →
+                </a>
               </div>
             )}
             {buildError && (
@@ -1033,6 +1060,44 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
               </p>
             )}
           </div>
+
+          {saved.length > 0 && (
+            <div className="border-t border-card-border px-5 py-4">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-muted">My papers</p>
+                <p className="text-[10px] text-muted">saved in this browser</p>
+              </div>
+              <ul className="mt-2 divide-y divide-card-border">
+                {saved.slice(0, 4).map((paper) => (
+                  <li key={paper.id} className="py-2">
+                    <a
+                      href={paperHref(paper.params)}
+                      className="text-xs font-medium leading-snug hover:text-marker"
+                    >
+                      {paper.title}
+                    </a>
+                    <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                      <p className="font-mono text-[10px] text-muted">
+                        {paper.questions} Q · {paper.marks} marks · {paper.papers} papers
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setSaved(removeSaved(paper.id))}
+                        className="text-[10px] text-muted underline underline-offset-4 hover:text-marker"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {saved.length > 4 && (
+                <p className="mt-1 text-[10px] text-muted">
+                  +{saved.length - 4} older paper{saved.length - 4 === 1 ? "" : "s"}
+                </p>
+              )}
+            </div>
+          )}
 
           <p className="border-t border-card-border px-5 py-3 text-[11px] leading-relaxed text-muted">
             Questions Paprivo has cropped print as their own region with their marks; papers without a
