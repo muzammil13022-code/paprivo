@@ -26,6 +26,13 @@ const SESSION_LABEL: Record<string, string> = {
   October: "October",
 };
 
+const QUESTION_PRESETS = [30, 50, 100];
+
+/** A fresh draw for the random picker; 0 means "draw a new set on every build". */
+function drawSeed(): number {
+  return Math.floor(Math.random() * 0x7fffffff) + 1;
+}
+
 function Stat({ value, label }: { value: string | number; label: string }) {
   return (
     <div>
@@ -60,6 +67,13 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
   const [quotas, setQuotas] = useState<Record<string, number>>({});
   // 0 keeps every matching question; anything else is the paper length to fill.
   const [markTarget, setMarkTarget] = useState(0);
+  // 0 keeps every matching question; anything else caps the pack by count.
+  const [questionTarget, setQuestionTarget] = useState(0);
+  // Strict mode drops questions that lean on sections you did not pick.
+  const [strict, setStrict] = useState(false);
+  // A different question set on every build, seeded so preview and PDF agree.
+  const [randomise, setRandomise] = useState(false);
+  const [seed, setSeed] = useState(1);
   const [openTopics, setOpenTopics] = useState<string[]>([]);
   const [topicQuery, setTopicQuery] = useState("");
   const [fromYear, setFromYear] = useState(0);
@@ -142,9 +156,27 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
             includeMarkSchemes,
             quotas,
             markTarget,
+            questionTarget,
+            strict,
+            randomise,
+            seed,
           })
         : { papers: [], questionCount: 0, marks: 0, pageCount: 0, sharedPagePapers: 0 },
-    [index, topics, points, fromYear, toYear, sessions, includeMarkSchemes, quotas, markTarget],
+    [
+      index,
+      topics,
+      points,
+      fromYear,
+      toYear,
+      sessions,
+      includeMarkSchemes,
+      quotas,
+      markTarget,
+      questionTarget,
+      strict,
+      randomise,
+      seed,
+    ],
   );
 
   const selectedTopicNames = (unit?.topics ?? [])
@@ -229,6 +261,12 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       });
       if (points.length > 0) params.set("points", points.join(","));
       if (markTarget > 0) params.set("marks", String(markTarget));
+      if (questionTarget > 0) params.set("questions", String(questionTarget));
+      if (strict) params.set("strict", "1");
+      if (randomise) {
+        params.set("random", "1");
+        params.set("seed", String(seed));
+      }
       // Only picks that are actually selected carry a count.
       const qty = Object.entries(quotas).filter(
         ([id]) => topics.includes(id) || points.includes(id),
@@ -523,7 +561,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
           <section className="bg-card border border-card-border shadow-card-sm">
             <header className="border-b border-card-border px-5 py-4">
               <p className="text-[11px] uppercase tracking-[0.18em] text-marker">Step 2</p>
-              <h2 className="font-display text-xl font-semibold tracking-tight">Length and papers</h2>
+              <h2 className="font-display text-xl font-semibold tracking-tight">Paper length</h2>
             </header>
             <div className="space-y-3 border-b border-card-border px-5 py-4">
               <div className="flex flex-wrap items-end gap-3">
@@ -584,6 +622,108 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                     }.`
                   : "Set a mark total to cut the pack down to exam length. 0 keeps every matching question."}
               </p>
+            </div>
+            <div className="space-y-3 border-t border-card-border px-5 py-4">
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <label
+                    htmlFor="topical-count"
+                    className="mb-2 block text-[11px] uppercase tracking-[0.14em] text-muted"
+                  >
+                    Total questions
+                  </label>
+                  <input
+                    id="topical-count"
+                    type="number"
+                    min={0}
+                    max={500}
+                    step={10}
+                    value={questionTarget}
+                    onChange={(e) =>
+                      setQuestionTarget(Math.max(0, Math.min(500, Number(e.target.value) || 0)))
+                    }
+                    className="w-24 border border-card-border bg-white/70 px-2 py-1.5 text-sm"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5 pb-1">
+                  {QUESTION_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      aria-pressed={questionTarget === preset}
+                      onClick={() => setQuestionTarget(preset)}
+                      className={`border px-2.5 py-1 text-xs ${
+                        questionTarget === preset
+                          ? "border-marker bg-marker/10 text-ink"
+                          : "border-card-border text-muted"
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    aria-pressed={questionTarget === 0}
+                    onClick={() => setQuestionTarget(0)}
+                    className={`border px-2.5 py-1 text-xs ${
+                      questionTarget === 0
+                        ? "border-marker bg-marker/10 text-ink"
+                        : "border-card-border text-muted"
+                    }`}
+                  >
+                    All
+                  </button>
+                </div>
+              </div>
+              <p className="text-xs text-muted">
+                {questionTarget > 0
+                  ? `The pack stops at ${match.questionCount} of ${questionTarget} questions, spread over your picks so no one section fills it.${
+                      match.questionCount < questionTarget ? " Your picks ran out first." : ""
+                    }`
+                  : "All matching questions, however many that is. Pick a total to build an exam-length paper."}
+              </p>
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={strict}
+                  onChange={(e) => setStrict(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[var(--marker)]"
+                />
+                <span>
+                  <span className="text-sm font-medium">Strict mode</span>
+                  <span className="mt-0.5 block text-xs text-muted">
+                    Only questions entirely on the sections and points you picked — nothing borrowed
+                    from a neighbouring topic. Leaves fewer, more relevant questions.
+                  </span>
+                </span>
+              </label>
+              <label className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={randomise}
+                  onChange={(e) => {
+                    setRandomise(e.target.checked);
+                    if (e.target.checked) setSeed(drawSeed());
+                  }}
+                  className="mt-0.5 h-4 w-4 accent-[var(--marker)]"
+                />
+                <span>
+                  <span className="text-sm font-medium">Randomise the questions</span>
+                  <span className="mt-0.5 block text-xs text-muted">
+                    Draw a different set instead of the newest questions every time, so you cannot
+                    learn the answers by their order.
+                  </span>
+                </span>
+              </label>
+              {randomise && (
+                <button
+                  type="button"
+                  onClick={() => setSeed(drawSeed())}
+                  className="border border-card-border px-2.5 py-1 text-xs text-muted hover:border-marker hover:text-marker"
+                >
+                  Draw a new set
+                </button>
+              )}
             </div>
             <div className="grid gap-5 px-5 py-4 sm:grid-cols-2">
               <div>
@@ -764,7 +904,18 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
               </p>
             )}
             <p className="mt-3 text-xs text-muted">
-              {markTarget > 0 ? `${match.marks} of ${markTarget} target marks` : "every matching question"}
+              {[
+                questionTarget > 0
+                  ? `${match.questionCount} of ${questionTarget} questions`
+                  : markTarget === 0
+                    ? "every matching question"
+                    : null,
+                markTarget > 0 ? `${match.marks} of ${markTarget} target marks` : null,
+                strict ? "strict mode" : null,
+                randomise ? "random set" : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
             <p className="mt-1 text-xs text-muted">
               {fromYear || "—"}–{toYear || "—"} · {sessions.length ? sessions.join(", ") : "no sessions"} ·{" "}

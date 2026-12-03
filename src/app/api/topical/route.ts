@@ -17,7 +17,10 @@ import { buildPack } from "@/lib/topical-pdf";
  *                   &qty=differentiation:3,integration/2:2
  *
  * `marks` is the paper length to fill; `qty` caps how many questions come from
- * one section or specification point (`<id>:<n>`).
+ * one section or specification point (`<id>:<n>`); `questions` is the number of
+ * questions to stop at; `strict=1` keeps only questions wholly inside the picks,
+ * and `random=1` draws a different set on each build (`seed` makes the browser
+ * preview and this PDF agree).
  *
  * Builds one PDF: either every indexed past-paper question on the chosen
  * topics, or the chosen whole papers, optionally capped at a mark total and
@@ -79,6 +82,10 @@ export async function GET(request: NextRequest) {
     .filter((s) => ["January", "June", "October"].includes(s));
   const includeMarkSchemes = params.get("ms") === "1";
   const markTarget = Number(params.get("marks"));
+  const questionTarget = Number(params.get("questions"));
+  const strict = params.get("strict") === "1";
+  const randomise = params.get("random") === "1";
+  const seed = Number(params.get("seed"));
 
   const indexResponse = await fetch(new URL(`/topical-data/${unitCode}.json`, request.nextUrl.origin), {
     cache: "no-store",
@@ -119,6 +126,11 @@ export async function GET(request: NextRequest) {
     mode,
     paperIds,
     markTarget: Number.isFinite(markTarget) && markTarget > 0 ? markTarget : undefined,
+    questionTarget:
+      Number.isFinite(questionTarget) && questionTarget > 0 ? questionTarget : undefined,
+    strict,
+    randomise,
+    seed: Number.isFinite(seed) && seed > 0 ? seed : 0,
     quotas,
     kind,
   };

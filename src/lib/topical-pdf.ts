@@ -278,12 +278,18 @@ export async function buildPack(
         );
         const label = `${entry.paper.id.replace(/\|/g, " ")} - ${owners.map((q) => `Q${q.q}`).join(", ")}`;
         const { width } = page.getSize();
-        page.drawText(label, { x: 34, y: 14, size: STAMP_SIZE, font: body, color: graphite, opacity: 0.85 });
+        // The page keeps its own crop box, so a stamp written at (34, 14) can
+        // fall outside the visible page and be cut off. Measure from the crop
+        // box origin instead, the same shift the embeds below need.
+        const origin = page.getCropBox();
+        const x = 34 + origin.x;
+        const y = 14 + origin.y;
+        page.drawText(label, { x, y, size: STAMP_SIZE, font: body, color: graphite, opacity: 0.85 });
         page.drawLine({
-          start: { x: 34, y: 24 },
+          start: { x, y: y + 10 },
           end: {
-            x: Math.min(width - 34, 34 + body.widthOfTextAtSize(label, STAMP_SIZE) + 6),
-            y: 24,
+            x: Math.min(width - 34, x + body.widthOfTextAtSize(label, STAMP_SIZE) + 6),
+            y: y + 10,
           },
           thickness: 0.4,
           color: graphite,
@@ -380,7 +386,15 @@ export async function buildPack(
       const copied = await out.copyPages(source, source.getPageIndices());
       for (const page of copied) {
         const label = `${entry.paper.id.replace(/\|/g, " ")} - mark scheme`;
-        page.drawText(label, { x: 34, y: 14, size: STAMP_SIZE, font: body, color: graphite, opacity: 0.85 });
+        const origin = page.getCropBox();
+        page.drawText(label, {
+          x: 34 + origin.x,
+          y: 14 + origin.y,
+          size: STAMP_SIZE,
+          font: body,
+          color: graphite,
+          opacity: 0.85,
+        });
         out.addPage(page);
       }
     }

@@ -97,6 +97,14 @@ export interface TopicalSelection {
    * its id. Anything missing takes everything it matches.
    */
   quotas?: Record<string, number>;
+  /** Stop once the pack holds this many questions ("topics" mode only). */
+  questionTarget?: number;
+  /** Keep only questions that sit wholly inside the picks (strict mode). */
+  strict?: boolean;
+  /** Draw the questions at random instead of taking the newest first. */
+  randomise?: boolean;
+  /** Seed for the random draw, so the preview and the PDF agree. */
+  seed?: number;
   kind?: BuildKind;
 }
 
@@ -144,6 +152,7 @@ export function matchQuestions(index: TopicalUnitIndex, selection: TopicalSelect
   // when a mark target cannot be filled exactly.
   const keys = [...selection.topics, ...(selection.points ?? [])];
 
+  const strict = selection.strict === true;
   const hits: Hit[] = [];
   for (const paper of newestFirst(index.papers)) {
     if (paper.year < selection.fromYear || paper.year > selection.toYear) continue;
@@ -155,11 +164,23 @@ export function matchQuestions(index: TopicalUnitIndex, selection: TopicalSelect
         ...question.topics.filter((t) => wanted.has(t)),
         ...(question.points ?? []).filter((p) => wantedPoints.has(p)),
       ];
-      if (hitKeys.length > 0) hits.push({ paper, question, keys: hitKeys });
+      if (hitKeys.length === 0) continue;
+      if (strict && !strictlyPicked(question, wanted, wantedPoints)) continue;
+      hits.push({ paper, question, keys: hitKeys });
     }
   }
 
   let chosen = applyQuotas(hits, keys, selection.quotas ?? {});
+  const countTarget = selection.questionTarget ?? 0;
+  if (countTarget > 0) {
+    chosen = fillToQuestions(
+      chosen,
+      keys,
+      countTarget,
+      selection.randomise === true,
+      selection.seed ?? 0,
+    );
+  }
   const target = selection.markTarget ?? 0;
   if (target > 0) chosen = fillToMarks(chosen, keys, target);
 
@@ -245,6 +266,102 @@ function spreadByPaper(hits: Hit[]): Hit[] {
     if (!added) break;
   }
   return out;
+}
+
+/**
+ * Strict mode: keeps a question only when every section it was tagged with is
+ * picked — whole, or through one of its specification points. Cross-topic
+ * questions that lean on a section you did not pick are left out, so the pack
+ * stays inside the syllabus you selected (BestGradez calls these
+ * "syllabus-locked questions").
+ */
+function strictlyPicked(
+  question: TopicalQuestion,
+  topics: Set<string>,
+  points: Set<string>,
+): boolean {
+  const pointList = [...points];
+  const sectionPicked = (topic: string) =>
+    topics.has(topic) || pointList.some((point) => point.startsWith(`${topic}/`));
+  const pointPicked = (point: string) =>
+    points.has(point) || topics.has(point.slice(0, point.lastIndexOf("/")));
+  return question.topics.every(sectionPicked) && (question.points ?? []).every(pointPicked);
+}
+
+/**
+ * Caps the pack at `target` questions, spreading them over the picks so no one
+ * section fills it: picks take turns, newest paper first. With `randomise`
+ * each pick draws from a shuffled pool, so the next build is a different set
+ * rather than the same newest questions again.
+ */
+function fillToQuestions(
+  hits: Hit[],
+  keys: string[],
+  target: number,
+  randomise: boolean,
+  seed: number,
+): Hit[] {
+  const pool = new Map<string, Hit[]>();
+  for (const key of keys) pool.set(key, []);
+  for (const hit of hits) {
+    for (const key of hit.keys) pool.get(key)?.push(hit);
+  }
+  if (randomise) {
+    for (const key of keys) {
+      pool.set(key, shuffled(pool.get(key) ?? [], seed + hashKey(key)));
+    }
+  }
+
+  const taken = new Set<Hit>();
+  const takenIn = (key: string) =>
+    (pool.get(key) ?? []).reduce((n, hit) => (taken.has(hit) ? n + 1 : n), 0);
+  let left = target;
+
+  for (;;) {
+    if (left <= 0) break;
+    const order = [...keys].sort((a, b) => takenIn(a) - takenIn(b));
+    let added = false;
+    for (const key of order) {
+      if (left <= 0) break;
+      // A question with unreadable mark boundaries is never dragged in.
+      const next = (pool.get(key) ?? []).find(
+        (hit) => !taken.has(hit) && hit.question.marks > 0,
+      );
+      if (!next) continue;
+      taken.add(next);
+      left -= 1;
+      added = true;
+    }
+    if (!added) break;
+  }
+
+  return hits.filter((hit) => taken.has(hit));
+}
+
+/** Seeded Fisher-Yates shuffle, so the preview and the server build agree. */
+function shuffled<T>(items: T[], seed: number): T[] {
+  const out = [...items];
+  let state = (seed >>> 0) || 0x9e3779b9;
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    const r = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    const j = Math.floor(r * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** A stable 32-bit seed per pick, so different picks draw different sets. */
+function hashKey(key: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
 }
 
 /**
