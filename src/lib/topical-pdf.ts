@@ -125,6 +125,19 @@ export async function buildPack(
   out.setSubject(isMock ? `Mock test - ${match.marks} marks` : topicNames.join(", "));
   out.setCreator("Paprivo");
 
+  // The blueprint's sequencing step: the pack numbers the questions in the
+  // order they print, and each page keeps the past paper and question it came
+  // from beside that number.
+  const ordinals = new Map<string, number>();
+  for (const entry of match.papers) {
+    for (const question of entry.questions) {
+      const key = `${entry.paper.id}|${question.q}`;
+      if (!ordinals.has(key)) ordinals.set(key, ordinals.size + 1);
+    }
+  }
+  const questionTotal = ordinals.size;
+  const ordinalOf = (paperId: string, q: number) => ordinals.get(`${paperId}|${q}`) ?? 0;
+
   const wrap = (text: string, size: number, width: number, font = body): string[] => {
     const words = text.split(/\s+/);
     const lines: string[] = [];
@@ -233,10 +246,17 @@ export async function buildPack(
   y -= 62;
       const parts = [
     isMock
-      ? "Part 1 - the questions, newest paper first. Sit them under exam conditions; each page is stamped with the paper and question it belongs to."
-      : "Part 1 - the questions, newest paper first. Each page is stamped with the paper and question it belongs to.",
+      ? "Part 1 - the questions, numbered in the order they print. Sit them under exam conditions; each page is stamped with the paper and question it came from."
+      : "Part 1 - the questions, numbered in the order they print. Each page is stamped with the paper and question it came from.",
     "Questions Paprivo has cropped print as their own region with the marks they carry; papers without a crop keep their original pages.",
   ];
+  if (selection.sort === "marks-asc" || selection.sort === "marks-desc") {
+    parts.push(
+      `Within each paper the questions run ${
+        selection.sort === "marks-asc" ? "shortest first" : "longest first"
+      }; the papers themselves stay newest first.`,
+    );
+  }
   if (selection.includeMarkSchemes) {
     parts.push(
       "Part 2 - each question's own rows of the mark scheme, cropped from it so you only see the scheme for that question.",
@@ -341,7 +361,21 @@ export async function buildPack(
         const owners = questions.filter(
           (question) => !hasCrop(question) && step.page >= question.from && step.page <= question.to,
         );
-        const label = `${entry.paper.id.replace(/\|/g, " ")} - ${owners.map((q) => `Q${q.q}`).join(", ")}`;
+        // A whole page can hold several picked questions; number them by the
+        // range they occupy, so every page of the booklet is numbered.
+        const numbers = [...new Set(owners.map((q) => ordinalOf(entry.paper.id, q.q)))].sort(
+          (a, b) => a - b,
+        );
+        const contiguous = numbers.every((n, i) => i === 0 || n === numbers[i - 1] + 1);
+        const span =
+          numbers.length === 0
+            ? ""
+            : numbers.length === 1
+              ? `Question ${numbers[0]} of ${questionTotal} - `
+              : contiguous
+                ? `Questions ${numbers[0]}-${numbers[numbers.length - 1]} of ${questionTotal} - `
+                : `Questions ${numbers.join(", ")} of ${questionTotal} - `;
+        const label = `${span}${entry.paper.id.replace(/\|/g, " ")} - ${owners.map((q) => `Q${q.q}`).join(", ")}`;
         const { width } = page.getSize();
         // The page keeps its own crop box, so a stamp written at (34, 14) can
         // fall outside the visible page and be cut off. Measure from the crop
@@ -394,7 +428,7 @@ export async function buildPack(
       });
 
       // The crop stops above the printed marks total, so the label carries it.
-      const label = `${entry.paper.id.replace(/\|/g, " ")} - Q${question.q}${
+      const label = `Question ${ordinalOf(entry.paper.id, question.q)} of ${questionTotal} - ${entry.paper.id.replace(/\|/g, " ")} - Q${question.q}${
         question.marks > 0 ? ` - ${question.marks} marks` : ""
       }`;
       page.drawText(label, { x: 34, y: 14, size: STAMP_SIZE, font: body, color: graphite, opacity: 0.85 });
@@ -487,7 +521,7 @@ export async function buildPack(
             xScale: scale,
             yScale: scale,
           });
-          const label = `${entry.paper.id.replace(/\|/g, " ")} - Q${question.q} - mark scheme`;
+          const label = `Mark scheme - Question ${ordinalOf(entry.paper.id, question.q)} of ${questionTotal} - ${entry.paper.id.replace(/\|/g, " ")} - Q${question.q}`;
           page.drawText(label, {
             x: 34,
             y: 14,

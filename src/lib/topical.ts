@@ -107,6 +107,12 @@ export type SelectionMode = "topics" | "papers";
 /** Chooses the cover wording and the downloaded file name. */
 export type BuildKind = "topical" | "mock";
 
+/**
+ * The order the questions print inside each paper: as the paper prints them,
+ * or graded by what each one is worth so the pack reads as a study sequence.
+ */
+export type TopicalSort = "chronological" | "marks-asc" | "marks-desc";
+
 export interface TopicalSelection {
   topics: string[];
   /** Specification points; a question on any selected point is included too. */
@@ -131,6 +137,15 @@ export interface TopicalSelection {
   strict?: boolean;
   /** Keep only questions tagged with one of these difficulties. */
   difficulty?: TopicalDifficulty[];
+  /**
+   * Keep only questions worth at least this many marks (0 = no floor), so a
+   * pack can hold the 1-3 mark recall questions on their own.
+   */
+  minMarks?: number;
+  /** Keep only questions worth at most this many marks (0 = no ceiling). */
+  maxMarks?: number;
+  /** How each paper's questions print; the papers themselves stay newest first. */
+  sort?: TopicalSort;
   /** Draw the questions at random instead of taking the newest first. */
   randomise?: boolean;
   /** Seed for the random draw, so the preview and the PDF agree. */
@@ -205,6 +220,12 @@ export function matchQuestions(index: TopicalUnitIndex, selection: TopicalSelect
       ) {
         continue;
       }
+      // A question's own mark tariff, filtered before any cap: a 6-mark
+      // extended response never slips into a 1-3 mark recall pack.
+      const minMarks = selection.minMarks ?? 0;
+      const maxMarks = selection.maxMarks ?? 0;
+      if (minMarks > 0 && question.marks < minMarks) continue;
+      if (maxMarks > 0 && question.marks > maxMarks) continue;
       if (strict && !strictlyPicked(question, wanted, wantedPoints)) continue;
       hits.push({ paper, question, keys: hitKeys });
     }
@@ -235,7 +256,14 @@ export function matchQuestions(index: TopicalUnitIndex, selection: TopicalSelect
     }
     entry.questions.push(hit.question);
   }
-  for (const entry of papers) entry.pages = pagesOf(entry.questions);
+  const order = selection.sort ?? "chronological";
+  for (const entry of papers) {
+    entry.pages = pagesOf(entry.questions);
+    // A sort only grades the questions inside one paper; the papers stay
+    // newest first, so the pack climbs from the short questions to the long.
+    if (order === "marks-asc") entry.questions.sort(shortestFirst);
+    else if (order === "marks-desc") entry.questions.sort(longestFirst);
+  }
 
   return summarise(papers);
 }
@@ -248,6 +276,16 @@ function newestFirst(papers: TopicalPaper[]): TopicalPaper[] {
       sessionOrder(a.session) - sessionOrder(b.session) ||
       (b.variant ?? "").localeCompare(a.variant ?? ""),
   );
+}
+
+/** Shortest question first, then by printed number so the order is stable. */
+function shortestFirst(a: TopicalQuestion, b: TopicalQuestion): number {
+  return a.marks - b.marks || a.q - b.q;
+}
+
+/** Longest question first, then by printed number so the order is stable. */
+function longestFirst(a: TopicalQuestion, b: TopicalQuestion): number {
+  return b.marks - a.marks || a.q - b.q;
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   type TopicalMatch,
   type TopicalSelection,
   type TopicalSpecPoint,
+  type TopicalSort,
   type TopicalUnitIndex,
 } from "@/lib/topical";
 import { docFileName, previewHref } from "@/lib/docs";
@@ -40,6 +41,19 @@ const SESSION_LABEL: Record<string, string> = {
 const QUESTION_PRESETS = [10, 30, 50, 100, 150, 200];
 
 const DIFFICULTY_LEVELS: TopicalDifficulty[] = ["Easy", "Medium", "Hard"];
+
+/** What a single question is worth; `max: 0` means that many marks and up. */
+const MARK_RANGES = [
+  { label: "1–3", min: 1, max: 3 },
+  { label: "4–5", min: 4, max: 5 },
+  { label: "6+", min: 6, max: 0 },
+];
+
+const SORT_OPTIONS: Array<{ value: TopicalSort; label: string }> = [
+  { value: "chronological", label: "Paper order" },
+  { value: "marks-asc", label: "Shortest first" },
+  { value: "marks-desc", label: "Longest first" },
+];
 
 const EMPTY_MATCH: TopicalMatch = {
   papers: [],
@@ -97,6 +111,11 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
   const [seed, setSeed] = useState(1);
   // All three levels is "Select all"; one level narrows the pack to it.
   const [difficulty, setDifficulty] = useState<TopicalDifficulty[]>(DIFFICULTY_LEVELS);
+  // 0 on either side means no limit; the pair filters by a question's marks.
+  const [minMarks, setMinMarks] = useState(0);
+  const [maxMarks, setMaxMarks] = useState(0);
+  // Papers stay newest first; this only reorders the questions inside one.
+  const [sort, setSort] = useState<TopicalSort>("chronological");
 
   // My papers: this device's saved selections, read after mount so the
   // server-rendered markup matches the first client render.
@@ -196,6 +215,9 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       questionTarget,
       strict,
       difficulty,
+      minMarks,
+      maxMarks,
+      sort,
       randomise,
       seed,
     }),
@@ -211,6 +233,9 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       questionTarget,
       strict,
       difficulty,
+      minMarks,
+      maxMarks,
+      sort,
       randomise,
       seed,
     ],
@@ -315,6 +340,9 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       if (questionTarget > 0) params.set("questions", String(questionTarget));
       if (strict) params.set("strict", "1");
       if (difficulty.length < 3) params.set("difficulty", difficulty.join(","));
+      if (minMarks > 0) params.set("min", String(minMarks));
+      if (maxMarks > 0) params.set("max", String(maxMarks));
+      if (sort !== "chronological") params.set("sort", sort);
       if (randomise) {
         params.set("random", "1");
         params.set("seed", String(seed));
@@ -846,6 +874,117 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                   : "Every difficulty. Pick one level to build a paper of just those questions — Paprivo reads each question's marks, its place in the paper and its command words, not a Pearson rating."}
               </p>
             </div>
+            <div className="space-y-3 border-t border-card-border px-5 py-4">
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">
+                    Question marks
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      min={1}
+                      max={25}
+                      value={minMarks || ""}
+                      placeholder="any"
+                      aria-label="Fewest marks a question can be worth"
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        setMinMarks(next > 0 ? Math.min(25, Math.floor(next)) : 0);
+                      }}
+                      className="w-16 border border-card-border bg-white/70 px-2 py-1.5 text-sm"
+                    />
+                    <span className="text-xs text-muted">to</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={25}
+                      value={maxMarks || ""}
+                      placeholder="any"
+                      aria-label="Most marks a question can be worth"
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        setMaxMarks(next > 0 ? Math.min(25, Math.floor(next)) : 0);
+                      }}
+                      className="w-16 border border-card-border bg-white/70 px-2 py-1.5 text-sm"
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5 pb-1">
+                  {MARK_RANGES.map((range) => {
+                    const on = minMarks === range.min && maxMarks === range.max;
+                    return (
+                      <button
+                        key={range.label}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => {
+                          setMinMarks(range.min);
+                          setMaxMarks(range.max);
+                        }}
+                        className={`border px-2.5 py-1 text-xs ${
+                          on ? "border-marker bg-marker/10 text-ink" : "border-card-border text-muted"
+                        }`}
+                      >
+                        {range.label}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    aria-pressed={minMarks === 0 && maxMarks === 0}
+                    onClick={() => {
+                      setMinMarks(0);
+                      setMaxMarks(0);
+                    }}
+                    className={`border px-2.5 py-1 text-xs ${
+                      minMarks === 0 && maxMarks === 0
+                        ? "border-marker bg-marker/10 text-ink"
+                        : "border-card-border text-muted"
+                    }`}
+                  >
+                    Any
+                  </button>
+                </div>
+              </div>
+              <p className="text-xs text-muted">
+                {minMarks > 0 || maxMarks > 0
+                  ? `Only the ${match.questionCount} questions on your picks worth ${
+                      minMarks > 0 && maxMarks > 0
+                        ? `${minMarks}–${maxMarks}`
+                        : minMarks > 0
+                          ? `${minMarks} or more`
+                          : `up to ${maxMarks}`
+                    } marks.`
+                  : "Filter by what a question is worth — 1–3 marks for quick recall, 6+ for the extended responses. Any mark is taken by default."}
+              </p>
+            </div>
+            <div className="space-y-2 border-t border-card-border px-5 py-4">
+              <p className="text-[11px] uppercase tracking-[0.14em] text-muted">
+                Order in the pack
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {SORT_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={sort === option.value}
+                    onClick={() => setSort(option.value)}
+                    className={`border px-2.5 py-1 text-xs ${
+                      sort === option.value
+                        ? "border-marker bg-marker/10 text-ink"
+                        : "border-card-border text-muted"
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-muted">
+                Papers stay newest first; this only orders the questions inside each one, so a
+                graded pack climbs from what is quick to what is long.
+              </p>
+            </div>
             <div className="grid gap-5 px-5 py-4 sm:grid-cols-2">
               <div>
                 <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Years</p>
@@ -1032,6 +1171,10 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                     ? "every matching question"
                     : null,
                 markTarget > 0 ? `${match.marks} of ${markTarget} target marks` : null,
+                minMarks > 0 || maxMarks > 0
+                  ? `${minMarks > 0 ? minMarks : 1}–${maxMarks > 0 ? maxMarks : "∞"} mark questions`
+                  : null,
+                sort === "marks-asc" ? "shortest first" : sort === "marks-desc" ? "longest first" : null,
                 difficulty.length < 3 ? `${difficulty.join(" + ")} only` : null,
                 strict ? "strict mode" : null,
                 randomise ? "random set" : null,
@@ -1058,7 +1201,9 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
               <p className="text-center text-[11px] text-muted">
                 {match.questionCount > 0
                   ? `About ${estimatedMb} MB · PDF built for you`
-                  : "Pick topics to see the pack size"}
+                  : pickCount > 0
+                    ? "No questions match these filters — loosen them to build."
+                    : "Pick topics to see the pack size"}
               </p>
             )}
 

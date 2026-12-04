@@ -5,6 +5,7 @@ import {
   mockTestName,
   topicalPackName,
   type TopicalSelection,
+  type TopicalSort,
   type TopicalUnitIndex,
 } from "@/lib/topical";
 import { buildPack } from "@/lib/topical-pdf";
@@ -19,9 +20,11 @@ import { buildPack } from "@/lib/topical-pdf";
  * `marks` is the paper length to fill; `qty` caps how many questions come from
  * one section or specification point (`<id>:<n>`); `questions` is the number of
  * questions to stop at; `strict=1` keeps only questions wholly inside the picks;
- * `difficulty=Easy,Hard` keeps only questions tagged with those levels; and
- * `random=1` draws a different set on each build (`seed` makes the browser
- * preview and this PDF agree).
+ * `difficulty=Easy,Hard` keeps only questions tagged with those levels;
+ * `min`/`max` keep only questions worth that many marks (1-3 for recall, 6+ for
+ * extended responses); `sort=marks-asc` (or `marks-desc`) grades the questions
+ * inside each paper; and `random=1` draws a different set on each build
+ * (`seed` makes the browser preview and this PDF agree).
  *
  * Builds one PDF: either every indexed past-paper question on the chosen
  * topics, or the chosen whole papers, optionally capped at a mark total and
@@ -97,6 +100,12 @@ export async function GET(request: NextRequest) {
     );
   const randomise = params.get("random") === "1";
   const seed = Number(params.get("seed"));
+  const sortParam = params.get("sort");
+  const sort: TopicalSort =
+    sortParam === "marks-asc" || sortParam === "marks-desc" ? sortParam : "chronological";
+  // Per-question mark range; `Number(null)` reads as 0, which means "any".
+  const minMarks = Number(params.get("min"));
+  const maxMarks = Number(params.get("max"));
 
   const indexResponse = await fetch(new URL(`/topical-data/${unitCode}.json`, request.nextUrl.origin), {
     cache: "no-store",
@@ -141,6 +150,9 @@ export async function GET(request: NextRequest) {
       Number.isFinite(questionTarget) && questionTarget > 0 ? questionTarget : undefined,
     strict,
     difficulty,
+    minMarks: Number.isFinite(minMarks) && minMarks > 0 ? minMarks : undefined,
+    maxMarks: Number.isFinite(maxMarks) && maxMarks > 0 ? maxMarks : undefined,
+    sort,
     randomise,
     seed: Number.isFinite(seed) && seed > 0 ? seed : 0,
     quotas,
