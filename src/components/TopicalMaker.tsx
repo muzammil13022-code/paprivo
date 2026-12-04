@@ -246,6 +246,13 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
     ],
   );
 
+  // Only the sciences carry question wording (the maths index has none), so the
+  // word filter appears only where it can actually narrow the pack.
+  const hasQuestionText = useMemo(
+    () => index?.papers.some((paper) => paper.questions.some((q) => q.text)) ?? false,
+    [index],
+  );
+
   const match = useMemo(
     () => (index ? matchQuestions(index, selection) : EMPTY_MATCH),
     [index, selection],
@@ -880,6 +887,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                   : "Every difficulty. Pick one level to build a paper of just those questions — Paprivo reads each question's marks, its place in the paper and its command words, not a Pearson rating."}
               </p>
             </div>
+            {hasQuestionText && (
             <div className="space-y-2 border-t border-card-border px-5 py-4">
               <label
                 htmlFor="question-text"
@@ -901,6 +909,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                   : "Searches each question's own wording and specification point, so a pack can follow one idea across the syllabus instead of a whole section. Blank takes them all."}
               </p>
             </div>
+            )}
             <div className="space-y-3 border-t border-card-border px-5 py-4">
               <div className="flex flex-wrap items-end gap-3">
                 <div>
