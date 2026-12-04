@@ -66,6 +66,17 @@ export interface TopicalQuestion {
   crop?: TopicalCrop[];
   /** Missing when the workbook carries no text for this question. */
   difficulty?: TopicalDifficulty;
+  /**
+   * Shortened wording of the question, from the IAL question maps
+   * (scripts/build-topical-question-text.mjs). It feeds the word filter; the
+   * pack still prints the cropped question itself.
+   */
+  text?: string;
+  /**
+   * Specification statements the wording was mapped to, main point first —
+   * "5" in Physics, "1.1" in Biology. Empty when the map recorded none.
+   */
+  spec?: string[];
 }
 
 /** One line of a specification section, with the questions that match it. */
@@ -109,9 +120,10 @@ export type BuildKind = "topical" | "mock";
 
 /**
  * The order the questions print inside each paper: as the paper prints them,
- * or graded by what each one is worth so the pack reads as a study sequence.
+ * graded by what each one is worth so the pack reads as a study sequence, or
+ * by specification point so the pack follows the syllabus.
  */
-export type TopicalSort = "chronological" | "marks-asc" | "marks-desc";
+export type TopicalSort = "chronological" | "marks-asc" | "marks-desc" | "spec";
 
 export interface TopicalSelection {
   topics: string[];
@@ -146,6 +158,11 @@ export interface TopicalSelection {
   maxMarks?: number;
   /** How each paper's questions print; the papers themselves stay newest first. */
   sort?: TopicalSort;
+  /**
+   * Words that must all appear in a question's wording or spec code, e.g.
+   * "stokes viscosity" or "1.3". Empty keeps every question.
+   */
+  search?: string;
   /** Draw the questions at random instead of taking the newest first. */
   randomise?: boolean;
   /** Seed for the random draw, so the preview and the PDF agree. */
@@ -199,6 +216,7 @@ export function matchQuestions(index: TopicalUnitIndex, selection: TopicalSelect
 
   const strict = selection.strict === true;
   const levels = new Set(selection.difficulty ?? []);
+  const search = searchWords(selection.search ?? "");
   const hits: Hit[] = [];
   for (const paper of newestFirst(index.papers)) {
     if (paper.year < selection.fromYear || paper.year > selection.toYear) continue;
@@ -227,6 +245,9 @@ export function matchQuestions(index: TopicalUnitIndex, selection: TopicalSelect
       if (minMarks > 0 && question.marks < minMarks) continue;
       if (maxMarks > 0 && question.marks > maxMarks) continue;
       if (strict && !strictlyPicked(question, wanted, wantedPoints)) continue;
+      // The word filter reads each question's own wording and spec codes, so a
+      // search narrows the pool before any cap is filled.
+      if (search.length > 0 && !matchesSearch(question, search)) continue;
       hits.push({ paper, question, keys: hitKeys });
     }
   }
@@ -263,6 +284,7 @@ export function matchQuestions(index: TopicalUnitIndex, selection: TopicalSelect
     // newest first, so the pack climbs from the short questions to the long.
     if (order === "marks-asc") entry.questions.sort(shortestFirst);
     else if (order === "marks-desc") entry.questions.sort(longestFirst);
+    else if (order === "spec") entry.questions.sort(specFirst);
   }
 
   return summarise(papers);
@@ -286,6 +308,54 @@ function shortestFirst(a: TopicalQuestion, b: TopicalQuestion): number {
 /** Longest question first, then by printed number so the order is stable. */
 function longestFirst(a: TopicalQuestion, b: TopicalQuestion): number {
   return b.marks - a.marks || a.q - b.q;
+}
+
+/**
+ * Syllabus order: the question's main specification point, lowest first.
+ * Questions the maps could not place keep their printed order at the end.
+ */
+function specFirst(a: TopicalQuestion, b: TopicalQuestion): number {
+  const left = a.spec?.[0];
+  const right = b.spec?.[0];
+  if (!left && !right) return a.q - b.q;
+  if (!left) return 1;
+  if (!right) return -1;
+  return compareSpecCodes(left, right) || a.q - b.q;
+}
+
+/** Compares "1.2" with "1.10" as numbers, not as text. */
+function compareSpecCodes(a: string, b: string): number {
+  const left = a.split(".");
+  const right = b.split(".");
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    const bit = Number(left[i] ?? 0) - Number(right[i] ?? 0);
+    if (bit !== 0) return bit;
+  }
+  return 0;
+}
+
+/** Lower-case letters, digits and dots, so "1–3" and "1-3" read alike. */
+function searchable(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9.]+/g, " ")
+    .trim();
+}
+
+/** The words a search is asking for, already normalised. */
+function searchWords(query: string): string[] {
+  const cleaned = searchable(query);
+  return cleaned.length > 0 ? cleaned.split(" ") : [];
+}
+
+/**
+ * True when every word the student typed appears in the question's wording or
+ * in one of its specification codes — "stokes viscosity" is an AND, not an
+ * exact phrase, so the pack is not emptied by a word order.
+ */
+function matchesSearch(question: TopicalQuestion, words: string[]): boolean {
+  const haystack = searchable(`${question.text ?? ""} ${(question.spec ?? []).join(" ")}`);
+  return words.every((word) => haystack.includes(word));
 }
 
 /**

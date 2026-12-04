@@ -22,8 +22,9 @@ import { buildPack } from "@/lib/topical-pdf";
  * questions to stop at; `strict=1` keeps only questions wholly inside the picks;
  * `difficulty=Easy,Hard` keeps only questions tagged with those levels;
  * `min`/`max` keep only questions worth that many marks (1-3 for recall, 6+ for
- * extended responses); `sort=marks-asc` (or `marks-desc`) grades the questions
- * inside each paper; and `random=1` draws a different set on each build
+ * extended responses); `text` keeps only the questions whose wording or spec
+ * code carries those words; `sort=marks-asc` (or `marks-desc`, `spec`) grades
+ * the questions inside each paper; and `random=1` draws a different set per build
  * (`seed` makes the browser preview and this PDF agree).
  *
  * Builds one PDF: either every indexed past-paper question on the chosen
@@ -102,7 +103,11 @@ export async function GET(request: NextRequest) {
   const seed = Number(params.get("seed"));
   const sortParam = params.get("sort");
   const sort: TopicalSort =
-    sortParam === "marks-asc" || sortParam === "marks-desc" ? sortParam : "chronological";
+    sortParam === "marks-asc" || sortParam === "marks-desc" || sortParam === "spec"
+      ? sortParam
+      : "chronological";
+  // Words to find in a question's wording or specification code; blank = all.
+  const search = (params.get("text") ?? "").trim();
   // Per-question mark range; `Number(null)` reads as 0, which means "any".
   const minMarks = Number(params.get("min"));
   const maxMarks = Number(params.get("max"));
@@ -153,6 +158,7 @@ export async function GET(request: NextRequest) {
     minMarks: Number.isFinite(minMarks) && minMarks > 0 ? minMarks : undefined,
     maxMarks: Number.isFinite(maxMarks) && maxMarks > 0 ? maxMarks : undefined,
     sort,
+    search: search.length > 0 ? search : undefined,
     randomise,
     seed: Number.isFinite(seed) && seed > 0 ? seed : 0,
     quotas,

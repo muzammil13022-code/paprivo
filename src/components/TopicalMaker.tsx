@@ -53,6 +53,7 @@ const SORT_OPTIONS: Array<{ value: TopicalSort; label: string }> = [
   { value: "chronological", label: "Paper order" },
   { value: "marks-asc", label: "Shortest first" },
   { value: "marks-desc", label: "Longest first" },
+  { value: "spec", label: "Specification order" },
 ];
 
 const EMPTY_MATCH: TopicalMatch = {
@@ -116,6 +117,8 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
   const [maxMarks, setMaxMarks] = useState(0);
   // Papers stay newest first; this only reorders the questions inside one.
   const [sort, setSort] = useState<TopicalSort>("chronological");
+  // Words to find in a question's wording or spec code; blank keeps them all.
+  const [textQuery, setTextQuery] = useState("");
 
   // My papers: this device's saved selections, read after mount so the
   // server-rendered markup matches the first client render.
@@ -205,6 +208,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
   const selection = useMemo<TopicalSelection>(
     () => ({
       topics,
+      search: textQuery.trim() || undefined,
       points,
       fromYear,
       toYear,
@@ -238,6 +242,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       sort,
       randomise,
       seed,
+      textQuery,
     ],
   );
 
@@ -342,6 +347,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       if (difficulty.length < 3) params.set("difficulty", difficulty.join(","));
       if (minMarks > 0) params.set("min", String(minMarks));
       if (maxMarks > 0) params.set("max", String(maxMarks));
+      if (textQuery.trim().length > 0) params.set("text", textQuery.trim());
       if (sort !== "chronological") params.set("sort", sort);
       if (randomise) {
         params.set("random", "1");
@@ -874,6 +880,27 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                   : "Every difficulty. Pick one level to build a paper of just those questions — Paprivo reads each question's marks, its place in the paper and its command words, not a Pearson rating."}
               </p>
             </div>
+            <div className="space-y-2 border-t border-card-border px-5 py-4">
+              <label
+                htmlFor="question-text"
+                className="block text-[11px] uppercase tracking-[0.14em] text-muted"
+              >
+                Words in the question
+              </label>
+              <input
+                id="question-text"
+                type="search"
+                value={textQuery}
+                placeholder="e.g. Stokes, terminal velocity, 1.3"
+                onChange={(e) => setTextQuery(e.target.value)}
+                className="w-full border border-card-border bg-white/70 px-2 py-1.5 text-sm"
+              />
+              <p className="text-xs text-muted">
+                {textQuery.trim().length > 0
+                  ? `Only the questions on your picks whose wording or specification code carries "${textQuery.trim()}" — every word you type has to appear, in any order.`
+                  : "Searches each question's own wording and specification point, so a pack can follow one idea across the syllabus instead of a whole section. Blank takes them all."}
+              </p>
+            </div>
             <div className="space-y-3 border-t border-card-border px-5 py-4">
               <div className="flex flex-wrap items-end gap-3">
                 <div>
@@ -981,8 +1008,8 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                 ))}
               </div>
               <p className="text-xs text-muted">
-                Papers stay newest first; this only orders the questions inside each one, so a
-                graded pack climbs from what is quick to what is long.
+                Papers stay newest first; this only orders the questions inside each one — by what
+                they are worth, or by specification point when you revise in syllabus order.
               </p>
             </div>
             <div className="grid gap-5 px-5 py-4 sm:grid-cols-2">
@@ -1174,7 +1201,14 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                 minMarks > 0 || maxMarks > 0
                   ? `${minMarks > 0 ? minMarks : 1}–${maxMarks > 0 ? maxMarks : "∞"} mark questions`
                   : null,
-                sort === "marks-asc" ? "shortest first" : sort === "marks-desc" ? "longest first" : null,
+                textQuery.trim().length > 0 ? `"${textQuery.trim()}" in the question` : null,
+                sort === "marks-asc"
+                  ? "shortest first"
+                  : sort === "marks-desc"
+                    ? "longest first"
+                    : sort === "spec"
+                      ? "specification order"
+                      : null,
                 difficulty.length < 3 ? `${difficulty.join(" + ")} only` : null,
                 strict ? "strict mode" : null,
                 randomise ? "random set" : null,

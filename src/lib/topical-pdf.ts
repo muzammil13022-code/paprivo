@@ -217,6 +217,17 @@ export async function buildPack(
     y -= 18;
   }
 
+  if (selection.search?.trim()) {
+    cover.drawText(`WORD FILTER - ${selection.search.trim().toUpperCase()}`, {
+      x: MARGIN,
+      y,
+      size: 9,
+      font: bold,
+      color: marker,
+    });
+    y -= 18;
+  }
+
   y -= 16;
   cover.drawRectangle({ x: MARGIN, y, width: PAGE_WIDTH - MARGIN * 2, height: 0.8, color: rule });
   y -= 30;
@@ -255,6 +266,10 @@ export async function buildPack(
       `Within each paper the questions run ${
         selection.sort === "marks-asc" ? "shortest first" : "longest first"
       }; the papers themselves stay newest first.`,
+    );
+  } else if (selection.sort === "spec") {
+    parts.push(
+      "Within each paper the questions run in specification order, so the pack follows the syllabus; the papers themselves stay newest first.",
     );
   }
   if (selection.includeMarkSchemes) {
