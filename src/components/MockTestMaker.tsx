@@ -7,6 +7,7 @@ import {
   mockTestName,
   paperLabel,
   paperMarks,
+  unitAvailable,
   type TopicalSelection,
   type TopicalSpecPoint,
   type TopicalUnitIndex,
@@ -43,7 +44,12 @@ export function MockTestMaker({ units }: { units: TopicalUnitOption[] }) {
 
   const [subject, setSubject] = useState(subjects[0]?.key ?? "mathematics");
   const subjectUnits = units.filter((u) => u.subject === subject);
-  const [unitCode, setUnitCode] = useState(subjectUnits[0]?.code ?? units[0]?.code ?? "");
+  const [unitCode, setUnitCode] = useState(
+    subjectUnits.find((u) => unitAvailable(u.subject, u.code))?.code ??
+      subjectUnits[0]?.code ??
+      units[0]?.code ??
+      "",
+  );
   const unit = units.find((u) => u.code === unitCode) ?? subjectUnits[0] ?? units[0];
 
   const activeCode = unit?.code ?? "";
@@ -88,7 +94,8 @@ export function MockTestMaker({ units }: { units: TopicalUnitOption[] }) {
 
   function pickSubject(key: string) {
     setSubject(key);
-    const first = units.find((u) => u.subject === key);
+    const inSubject = units.filter((u) => u.subject === key);
+    const first = inSubject.find((u) => unitAvailable(u.subject, u.code)) ?? inSubject[0];
     if (first) pickUnit(first.code);
   }
 
@@ -331,16 +338,23 @@ export function MockTestMaker({ units }: { units: TopicalUnitOption[] }) {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {subjectUnits.map((option) => {
             const active = unitCode === option.code;
+            // Only one unit per subject has its question index; the rest are
+            // listed as coming soon and cannot be picked yet.
+            const available = unitAvailable(option.subject, option.code);
             return (
               <button
                 key={option.code}
                 type="button"
                 onClick={() => pickUnit(option.code)}
                 aria-pressed={active}
+                aria-disabled={!available}
+                disabled={!available}
                 className={`group relative border bg-card px-4 py-3 text-left shadow-card-sm transition-colors ${
-                  active
-                    ? "border-marker text-chalk"
-                    : "border-card-border text-chalk hover:border-card-border-strong"
+                  !available
+                    ? "cursor-not-allowed border-card-border opacity-55"
+                    : active
+                      ? "border-marker text-chalk"
+                      : "border-card-border text-chalk hover:border-card-border-strong"
                 }`}
               >
                 <span
@@ -358,24 +372,30 @@ export function MockTestMaker({ units }: { units: TopicalUnitOption[] }) {
                   </span>
                 </span>
                 <span className="mt-2 grid grid-cols-3 gap-2 border-t border-card-border pt-2 text-[10px] uppercase tracking-[0.1em] text-muted">
-                  <span>
-                    <span className="block font-mono text-xs tracking-normal text-chalk">
-                      {option.topics.length}
-                    </span>
-                    sections
-                  </span>
-                  <span>
-                    <span className="block font-mono text-xs tracking-normal text-chalk">
-                      {option.papers}
-                    </span>
-                    papers
-                  </span>
-                  <span>
-                    <span className="block font-mono text-xs tracking-normal text-chalk">
-                      {option.questions}
-                    </span>
-                    questions
-                  </span>
+                  {available ? (
+                    <>
+                      <span>
+                        <span className="block font-mono text-xs tracking-normal text-chalk">
+                          {option.topics.length}
+                        </span>
+                        sections
+                      </span>
+                      <span>
+                        <span className="block font-mono text-xs tracking-normal text-chalk">
+                          {option.papers}
+                        </span>
+                        papers
+                      </span>
+                      <span>
+                        <span className="block font-mono text-xs tracking-normal text-chalk">
+                          {option.questions}
+                        </span>
+                        questions
+                      </span>
+                    </>
+                  ) : (
+                    <span className="col-span-3">More will be added soon</span>
+                  )}
                 </span>
               </button>
             );

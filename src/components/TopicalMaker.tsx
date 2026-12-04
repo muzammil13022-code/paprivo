@@ -5,6 +5,7 @@ import {
   matchQuestions,
   paperLabel,
   topicalPackName,
+  unitAvailable,
   type TopicalDifficulty,
   type TopicalMatch,
   type TopicalSelection,
@@ -123,10 +124,11 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
   } | null>(null);
   const [buildError, setBuildError] = useState<string | null>(null);
 
-  // Switching subject lands on that subject's first unit.
+  // Switching subject lands on that subject's unit that is ready.
   function pickSubject(key: string) {
     setSubject(key);
-    const first = units.find((u) => u.subject === key);
+    const inSubject = units.filter((u) => u.subject === key);
+    const first = inSubject.find((u) => unitAvailable(u.subject, u.code)) ?? inSubject[0];
     if (first) setUnitCode(first.code);
   }
 
@@ -384,27 +386,45 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
         </div>
 
         <div className="grid gap-px border border-white/10 bg-white/10 sm:grid-cols-2 lg:grid-cols-3">
-          {subjectUnits.map((u) => (
-            <button
-              key={u.code}
-              type="button"
-              onClick={() => setUnitCode(u.code)}
-              aria-pressed={unitCode === u.code}
-              className={`bg-background-soft px-4 py-3 text-left transition-colors ${
-                unitCode === u.code ? "text-chalk" : "text-muted hover:text-chalk"
-              }`}
-            >
-              <span className="flex items-baseline justify-between gap-3">
-                <span className="text-sm font-medium">{u.name}</span>
-                <span className="font-mono text-[11px] text-muted">{u.code}</span>
-              </span>
-              <span className="mt-1 flex items-center gap-2 text-[11px] uppercase tracking-[0.12em]">
-                {unitCode === u.code && <span className="h-0.5 w-4 bg-marker" aria-hidden />}
-                {u.papers} papers · {u.questions} questions
-              </span>
-            </button>
-          ))}
+          {subjectUnits.map((u) => {
+            // The index is finished for one unit per subject; the rest are
+            // shown so the plan is visible, but cannot be picked yet.
+            const available = unitAvailable(u.subject, u.code);
+            const active = unitCode === u.code;
+            return (
+              <button
+                key={u.code}
+                type="button"
+                onClick={() => setUnitCode(u.code)}
+                aria-pressed={active}
+                aria-disabled={!available}
+                disabled={!available}
+                className={`bg-background-soft px-4 py-3 text-left transition-colors ${
+                  !available
+                    ? "cursor-not-allowed opacity-55"
+                    : active
+                      ? "text-chalk"
+                      : "text-muted hover:text-chalk"
+                }`}
+              >
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="text-sm font-medium">{u.name}</span>
+                  <span className="font-mono text-[11px] text-muted">{u.code}</span>
+                </span>
+                <span className="mt-1 flex items-center gap-2 text-[11px] uppercase tracking-[0.12em]">
+                  {active && available && <span className="h-0.5 w-4 bg-marker" aria-hidden />}
+                  {available
+                    ? `${u.papers} papers · ${u.questions} questions`
+                    : "More will be added soon"}
+                </span>
+              </button>
+            );
+          })}
         </div>
+        <p className="text-xs text-muted">
+          Unit 1 of every subject is ready. The other units are being indexed — more will be added
+          soon.
+        </p>
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_336px] lg:items-start">

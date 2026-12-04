@@ -13,6 +13,24 @@
  * server-side PDF build (src/lib/topical-pdf.ts) agree page for page.
  */
 
+/**
+ * The one unit of each subject whose question index is finished. Paprivo is
+ * building the question-by-topic index (and the mark schemes for it) unit by
+ * unit; every other unit is listed as "More will be added soon" rather than
+ * building a pack from questions that have not been checked yet.
+ */
+export const AVAILABLE_UNITS: Record<string, string> = {
+  mathematics: "WMA11",
+  physics: "WPH11",
+  chemistry: "WCH11",
+  biology: "WBI11",
+};
+
+/** True when this unit's topical pack is built and safe to take questions from. */
+export function unitAvailable(subject: string, code: string): boolean {
+  return AVAILABLE_UNITS[subject] === code.toUpperCase();
+}
+
 /** One cropped region of a question paper page, in PDF points. */
 export interface TopicalCrop {
   /** 1-based page in the source question paper. */
