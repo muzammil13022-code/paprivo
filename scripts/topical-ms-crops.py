@@ -82,11 +82,19 @@ HEADER_WORDS = {
     "guidance",
     "additional guidance",
 }
-# "1.", "1", "2(a)", "2.(a)", "3(a) (i)", "4.(i)", and older
-# schemes' "1a" — the dot moves about, parts may be spaced out, and an old
-# layout prints a part as a bare letter after the question number.
+# "1.", "1", "2(a)", "2.(a)", "2 .(a)", "3(a) (i)", "4.(i)", "15*",
+# and older schemes' "1a" / "7ai" — the dot and space move about, parts
+# may be spaced out, a science paper marks a synoptic question with a
+# trailing star, and an older layout prints parts as bare letters after the
+# question number. Those letters only ever name a part (a-e, i, v, x), so a
+# formula fragment that merely starts with a number ("4tan", "2log") is not
+# a label, and neither is a number that closes a bracket it never opened
+# ("3)").
 LABEL_RE = re.compile(
-    r"^\*?\(?(\d{1,2})\)?\.?\s*(?:(?:[a-z]|\([a-z]+\)|\([ivx]+\))\s*)*\.?$"
+    r"^\*?(?:\((\d{1,2})\)|(\d{1,2}))[\s.]*"
+    r"(?:(?:\([a-z]+\)|\([ivx]+\))[\s.]*)*"
+    r"(?:[abcdeivx]{1,3})?[\s.]*\*?$",
+    re.IGNORECASE,
 )
 # Some tables run the label and the first answer line together in one cell
 # ("9 (a) (i) Stretch parallel to the x-axis"). The label is still the first
@@ -100,7 +108,19 @@ LABEL_START_RE = re.compile(
 
 def label_number(text):
     match = LABEL_RE.match(text) or LABEL_START_RE.match(text)
-    return int(match.group(1)) if match else None
+    if not match:
+        return None
+    for group in match.groups():
+        if group:
+            return int(group)
+    return None
+
+
+def has_part(text):
+    """True when a label names part of its question ("5 (a)", "5(b)(i)", "1a")."""
+    if re.search(r"\([a-z]+\)|\([ivx]+\)", text, re.IGNORECASE):
+        return True
+    return bool(re.match(r"^\*?\(?\d{1,2}\)?\.?\s*[a-z]\s*\.?\*?$", text, re.IGNORECASE))
 FOOTER_RE = re.compile(
     r"^(mathematics|physics|chemistry|biology|further mathematics)\b"
     r".*\b(january|june|october)\b.*\b20\d{2}\b",
@@ -119,7 +139,13 @@ def tidy(text):
 
 
 def lines_of(page):
-    """Every printed line with the details a question label can be told by."""
+    """Every printed line, in the page's displayed (rotated) coordinates.
+
+    PyMuPDF extracts text in the unrotated page, but a scheme printed on a
+    landscape sheet carries /Rotate, so its table would run sideways there.
+    The rotation matrix puts every line where a reader sees it.
+    """
+    matrix = page.rotation_matrix if page.rotation else None
     lines = []
     for block in page.get_text("dict")["blocks"]:
         for line in block.get("lines", []):
@@ -127,6 +153,8 @@ def lines_of(page):
             if not text:
                 continue
             x0, y0, x1, y1 = line["bbox"]
+            if matrix is not None:
+                x0, y0, x1, y1 = pymupdf.Rect(x0, y0, x1, y1) * matrix
             spans = line["spans"]
             lines.append(
                 {
@@ -239,7 +267,19 @@ def bands_of_document(doc):
     labels = []
     open_question = None
     last_number = None
+    # Every answer page repeats the table's heading; the numbered instructions
+    # in front of the first such page ("4. All A marks …") can split into
+    # lines that look exactly like a question label, so nothing before the
+    # first page that has both a heading and a label is measured.
+    start = 0
     for index, page in enumerate(doc):
+        lines = lines_of(page)
+        if header_rows(lines) and any(is_label(line, lines) for line in lines):
+            start = index
+            break
+    for index, page in enumerate(doc):
+        if index < start:
+            continue
         height = page.rect.height
         lines = lines_of(page)
         segments, page_labels = segments_of_page(lines, height)
@@ -267,19 +307,24 @@ def bands_of_document(doc):
                     {"page": index + 1, "top": top, "bottom": inside[0]["y0"] - 1, "q": open_question, "label": None}
                 )
 
-            # A scheme's answer rows can print a lone "6" or "20" in their
-            # own column, which looks exactly like a number cell. Questions run
-            # 1..N, so only a repeat of the open question or the next number
-            # is a label; an answer value (6 then 11, or 3 after 7) is not.
+            # A scheme's answer rows can print a lone "6", "78" or "20" in
+            # their own column, which looks exactly like a number cell.
+            # Questions run 1..N from question 1, so only the first label, the
+            # next number, or a repeated number with a part ("5 (b)" under
+            # "5 (a)") is a label; an answer value (6 then 11, or 3 after 7)
+            # is not. A bare repeated number ("5" again in the notes) is an
+            # answer value, not a part label.
             accepted = []
             for label in inside:
                 q = label_number(label["text"])
                 if q is None or q < 1:
                     continue
-                # Repeat (a part) or exactly the next number. A stray answer
-                # value in the left column ("7" inside question 4) must not be
-                # allowed to open a band: the labels have to run 1..N in order.
-                if last_number is None or q == last_number or q == last_number + 1:
+                if last_number is None:
+                    if q == 1:
+                        accepted.append((label, q))
+                        last_number = q
+                    continue
+                if q == last_number + 1 or (q == last_number and has_part(label["text"])):
                     accepted.append((label, q))
                     last_number = q
             inside = [label for label, _q in accepted]
@@ -338,7 +383,9 @@ def rects_for(bands, labels, doc):
         for band in question_bands:
             page = doc[band["page"] - 1]
             # get_text clips in top-left coordinates; the saved rectangle is
-            # flipped to pdf-lib's bottom-left origin.
+            # flipped to pdf-lib's bottom-left origin. A rotated sheet is
+            # measured as displayed, so the band is turned back into the
+            # unrotated page the PDF stores and pdf-lib crops.
             rect = pymupdf.Rect(
                 LEFT,
                 band["top"],
@@ -347,6 +394,9 @@ def rects_for(bands, labels, doc):
             )
             if rect.height < 4 or rect.width < 40:
                 return None, f"q{q} band on page {band['page']} is too small"
+            if page.rotation:
+                rect = rect * page.derotation_matrix
+            height = page.cropbox.height if page.rotation else page.rect.height
 
             inside = [
                 label
@@ -365,9 +415,9 @@ def rects_for(bands, labels, doc):
                 {
                     "page": band["page"],
                     "left": round(rect.x0, 2),
-                    "bottom": round(page.rect.height - band["bottom"], 2),
+                    "bottom": round(height - rect.y1, 2),
                     "right": round(rect.x1, 2),
-                    "top": round(page.rect.height - band["top"], 2),
+                    "top": round(height - rect.y0, 2),
                 }
             )
         rects[str(q)] = boxes
@@ -472,8 +522,21 @@ def main():
     print(f"{len(pending)} mark schemes, {len(done)} measured, {len(todo)} to measure", flush=True)
 
     def store():
-        with open(OUT, "w", encoding="utf-8") as handle:
+        # Written beside the target and moved into place, so a run stopped
+        # mid-save cannot leave a half-written index behind. Windows refuses
+        # the move while another process (a dev server, a file sync client)
+        # holds the index open, so it is retried for a few seconds first.
+        partial = OUT + ".part"
+        with open(partial, "w", encoding="utf-8") as handle:
             json.dump({"papers": done, "failed": failed}, handle, separators=(",", ":"))
+        for attempt in range(8):
+            try:
+                os.replace(partial, OUT)
+                return
+            except PermissionError:
+                if attempt == 7:
+                    raise
+                time.sleep(0.4 + attempt * 0.6)
 
     def work(item):
         index, expected, url = item

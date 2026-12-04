@@ -1059,7 +1059,7 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                 <p className="mt-0.5 break-words text-[11px] text-muted">{built.name}</p>
                 {built.skipped > 0 && (
                   <p className="mt-1 text-[11px] text-marker">
-                    {built.skipped} page{built.skipped === 1 ? "" : "s"} could not be isolated
+                    {built.skipped} question{built.skipped === 1 ? "" : "s"} could not be isolated
                     exactly and {built.skipped === 1 ? "was" : "were"} left out.
                   </p>
                 )}
