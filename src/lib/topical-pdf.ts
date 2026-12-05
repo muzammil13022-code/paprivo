@@ -259,7 +259,7 @@ export async function buildPack(
     isMock
       ? "Part 1 - the questions, numbered in the order they print. Sit them under exam conditions; each page is stamped with the paper and question it came from."
       : "Part 1 - the questions, numbered in the order they print. Each page is stamped with the paper and question it came from.",
-    "Questions Paprivo has cropped print as their own region with the marks they carry; papers without a crop keep their original pages.",
+    "Questions Paprivo has cropped print as their own region with the marks they carry; papers without a measured crop print from Paprivo's scan of each question, not the page around it.",
   ];
   if (selection.sort === "marks-asc" || selection.sort === "marks-desc") {
     parts.push(
@@ -350,6 +350,7 @@ export async function buildPack(
 
     type Step =
       | { kind: "crop"; question: TopicalQuestion; box: TopicalCrop }
+      | { kind: "image"; question: TopicalQuestion; image: string }
       | { kind: "page"; page: number };
     const plan: Step[] = [];
     const indexes: number[] = [];
@@ -357,6 +358,13 @@ export async function buildPack(
     for (const question of questions) {
       if (hasCrop(question)) {
         for (const box of question.crop as TopicalCrop[]) plan.push({ kind: "crop", question, box });
+        continue;
+      }
+      // Eight papers were never measured, so their questions print from the
+      // workbook scans (scripts/build-topical-question-images.py) instead of
+      // copying pages that carry their neighbours with them.
+      if (question.images?.length) {
+        for (const image of question.images) plan.push({ kind: "image", question, image });
         continue;
       }
       for (let page = question.from; page <= question.to; page++) {
@@ -410,6 +418,64 @@ export async function buildPack(
           opacity: 0.4,
         });
         out.addPage(page);
+        continue;
+      }
+
+      if (step.kind === "image") {
+        const { question, image } = step;
+        const parts = question.images ?? [];
+        const part = parts.length > 1 ? ` part ${parts.indexOf(image) + 1} of ${parts.length}` : "";
+        const label = `Question ${ordinalOf(entry.paper.id, question.q)} of ${questionTotal} - ${entry.paper.id.replace(/\|/g, " ")} - Q${question.q}${part}${
+          question.marks > 0 ? ` - ${question.marks} marks` : ""
+        }`;
+        try {
+          const res = await withTimeout(
+            fetch(new URL(image, origin), { cache: "no-store" }),
+            20_000,
+            "question scan",
+          );
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const png = await out.embedPng(new Uint8Array(await res.arrayBuffer()));
+          const page = out.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+          // The scan holds the question column and its answer space; fit it to
+          // the page width, where the printed question already sits.
+          const scale = Math.min(
+            (PAGE_WIDTH - CROP_MARGIN * 2) / png.width,
+            (PAGE_HEIGHT - CROP_TOP - CROP_FOOT - 34) / png.height,
+          );
+          const drawWidth = png.width * scale;
+          const drawHeight = png.height * scale;
+          page.drawImage(png, {
+            x: (PAGE_WIDTH - drawWidth) / 2,
+            y: PAGE_HEIGHT - CROP_TOP - drawHeight,
+            width: drawWidth,
+            height: drawHeight,
+          });
+          page.drawText(label, {
+            x: 34,
+            y: 14,
+            size: STAMP_SIZE,
+            font: body,
+            color: graphite,
+            opacity: 0.85,
+          });
+          page.drawLine({
+            start: { x: 34, y: 24 },
+            end: {
+              x: Math.min(PAGE_WIDTH - 34, 34 + body.widthOfTextAtSize(label, STAMP_SIZE) + 6),
+              y: 24,
+            },
+            thickness: 0.4,
+            color: graphite,
+            opacity: 0.4,
+          });
+        } catch (error) {
+          skipped.push(
+            `${paperLabel(entry.paper)} Q${question.q} (question scan failed${
+              error instanceof Error ? `: ${error.message}` : ""
+            })`,
+          );
+        }
         continue;
       }
 

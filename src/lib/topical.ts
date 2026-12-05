@@ -64,6 +64,13 @@ export interface TopicalQuestion {
    * rectangles instead of copying the whole `from`-`to` pages.
    */
   crop?: TopicalCrop[];
+  /**
+   * Scans of the question as printed, one per part, from the IAL workbook
+   * (scripts/build-topical-question-images.py). They stand in for `crop` on the
+   * eight papers whose rectangles were never measured, so a pack prints the
+   * question itself instead of copying the page around it.
+   */
+  images?: string[];
   /** Missing when the workbook carries no text for this question. */
   difficulty?: TopicalDifficulty;
   /**
@@ -554,15 +561,17 @@ function summarise(papers: SelectedPaper[]): TopicalMatch {
     papers,
     questionCount: papers.reduce((n, p) => n + p.questions.length, 0),
     marks: papers.reduce((n, p) => n + p.questions.reduce((m, q) => m + q.marks, 0), 0),
-    // Cropped questions print one page per region; the rest print whole pages.
+    // Cropped and scanned questions print one page per region; the rest print
+    // whole pages.
     pageCount: papers.reduce((n, p) => n + p.pages.length + croppedPages(p.questions), 0),
     sharedPagePapers: papers.filter((p) => p.questions.some((q) => isShared(p, q))).length,
   };
 }
 
 function isShared(selected: SelectedPaper, question: TopicalQuestion): boolean {
-  // A cropped question is printed on its own, so it never drags a neighbour in.
-  if (question.crop?.length) return false;
+  // A cropped or scanned question prints on its own, so it never drags a
+  // neighbour in.
+  if (question.crop?.length || question.images?.length) return false;
   return selected.paper.questions.some(
     (other) =>
       !other.crop?.length &&
@@ -573,17 +582,24 @@ function isShared(selected: SelectedPaper, question: TopicalQuestion): boolean {
 }
 
 function croppedPages(questions: TopicalQuestion[]): number {
-  return questions.reduce((n, q) => n + (q.crop?.length ?? 0), 0);
+  return questions.reduce(
+    (n, q) => n + (q.crop?.length ?? 0) + (q.images?.length ?? 0),
+    0,
+  );
 }
 
 /**
- * Pages the pack copies for questions it cannot print from a crop. A cropped
- * question prints its own regions, so its page range is left out — copying the
- * page would bring the neighbouring questions along with it.
+ * Pages the pack copies for questions it cannot print from a crop or a scan. A
+ * cropped or scanned question prints its own regions, so its page range is left
+ * out — copying the page would bring the neighbouring questions along with it.
  */
 function pagesOf(questions: TopicalQuestion[]): number[] {
   return [
-    ...new Set(questions.filter((q) => !q.crop?.length).flatMap((q) => range(q.from, q.to))),
+    ...new Set(
+      questions
+        .filter((q) => !q.crop?.length && !q.images?.length)
+        .flatMap((q) => range(q.from, q.to)),
+    ),
   ].sort((a, b) => a - b);
 }
 

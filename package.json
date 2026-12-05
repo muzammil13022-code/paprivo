@@ -11,6 +11,7 @@
     "question-pages": "node scripts/build-question-pages.mjs",
     "topical-index": "node scripts/build-topical-index.mjs",
     "topical-crops": "python scripts/topical-crops.py && node scripts/build-topical-question-crops.mjs && node scripts/build-topical-difficulty.mjs",
+    "topical-images": "python scripts/build-topical-question-images.py",
     "topical-difficulty": "node scripts/build-topical-difficulty.mjs",
     "topical-fetch": "node scripts/fetch-question-text.mjs",
     "topical-check": "node scripts/validate-topical.mjs"

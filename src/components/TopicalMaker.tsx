@@ -1326,8 +1326,9 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
 
           <p className="border-t border-card-border px-5 py-3 text-[11px] leading-relaxed text-muted">
             Questions Paprivo has cropped print as their own region with their marks; papers without a
-            crop keep their original pages. Every page is stamped with its paper and question. Topic tags
-            come from the wording of each question — check the mark scheme before you trust a tag.
+            measured crop print from Paprivo&apos;s scan of each question, not the page around it. Every
+            page is stamped with its paper and question. Topic tags come from the wording of each
+            question — check the mark scheme before you trust a tag.
           </p>
         </aside>
       </div>
