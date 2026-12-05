@@ -206,17 +206,6 @@ export async function buildPack(
     }
   }
 
-  if (selection.difficulty?.length) {
-    cover.drawText(`DIFFICULTY - ${selection.difficulty.join(" / ")}`, {
-      x: MARGIN,
-      y,
-      size: 9,
-      font: bold,
-      color: marker,
-    });
-    y -= 18;
-  }
-
   if (selection.search?.trim()) {
     cover.drawText(`WORD FILTER - ${selection.search.trim().toUpperCase()}`, {
       x: MARGIN,

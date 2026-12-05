@@ -6,7 +6,6 @@ import {
   paperLabel,
   topicalPackName,
   unitAvailable,
-  type TopicalDifficulty,
   type TopicalMatch,
   type TopicalSelection,
   type TopicalSpecPoint,
@@ -39,8 +38,6 @@ const SESSION_LABEL: Record<string, string> = {
 };
 
 const QUESTION_PRESETS = [10, 30, 50, 100, 150, 200];
-
-const DIFFICULTY_LEVELS: TopicalDifficulty[] = ["Easy", "Medium", "Hard"];
 
 /** What a single question is worth; `max: 0` means that many marks and up. */
 const MARK_RANGES = [
@@ -110,8 +107,6 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
   // A different question set on every build, seeded so preview and PDF agree.
   const [randomise, setRandomise] = useState(false);
   const [seed, setSeed] = useState(1);
-  // All three levels is "Select all"; one level narrows the pack to it.
-  const [difficulty, setDifficulty] = useState<TopicalDifficulty[]>(DIFFICULTY_LEVELS);
   // 0 on either side means no limit; the pair filters by a question's marks.
   const [minMarks, setMinMarks] = useState(0);
   const [maxMarks, setMaxMarks] = useState(0);
@@ -218,7 +213,6 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       markTarget,
       questionTarget,
       strict,
-      difficulty,
       minMarks,
       maxMarks,
       sort,
@@ -236,7 +230,6 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       markTarget,
       questionTarget,
       strict,
-      difficulty,
       minMarks,
       maxMarks,
       sort,
@@ -351,7 +344,6 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
       if (markTarget > 0) params.set("marks", String(markTarget));
       if (questionTarget > 0) params.set("questions", String(questionTarget));
       if (strict) params.set("strict", "1");
-      if (difficulty.length < 3) params.set("difficulty", difficulty.join(","));
       if (minMarks > 0) params.set("min", String(minMarks));
       if (maxMarks > 0) params.set("max", String(maxMarks));
       if (textQuery.trim().length > 0) params.set("text", textQuery.trim());
@@ -848,45 +840,6 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                 </button>
               )}
             </div>
-            <div className="space-y-2 border-t border-card-border px-5 py-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <p className="text-[11px] uppercase tracking-[0.14em] text-muted">Difficulty</p>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    aria-pressed={difficulty.length === 3}
-                    onClick={() => setDifficulty(DIFFICULTY_LEVELS)}
-                    className={`border px-2.5 py-1 text-xs ${
-                      difficulty.length === 3
-                        ? "border-marker bg-marker/10 text-ink"
-                        : "border-card-border text-muted"
-                    }`}
-                  >
-                    Select all
-                  </button>
-                  {DIFFICULTY_LEVELS.map((level) => (
-                    <button
-                      key={level}
-                      type="button"
-                      aria-pressed={difficulty.length === 1 && difficulty[0] === level}
-                      onClick={() => setDifficulty([level])}
-                      className={`border px-2.5 py-1 text-xs ${
-                        difficulty.length === 1 && difficulty[0] === level
-                          ? "border-marker bg-marker/10 text-ink"
-                          : "border-card-border text-muted"
-                      }`}
-                    >
-                      {level}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <p className="text-xs text-muted">
-                {difficulty.length < 3
-                  ? `Only the ${match.questionCount} questions Paprivo tags as ${difficulty.join(" or ")} on your picks — the tag is read from each question's marks and its place in the paper, nudged by its command words, so treat it as a guide.`
-                  : "Every difficulty. Pick one level to build a paper of just those questions — Paprivo reads each question's marks, its place in the paper and its command words, not a Pearson rating."}
-              </p>
-            </div>
             {hasQuestionText && (
             <div className="space-y-2 border-t border-card-border px-5 py-4">
               <label
@@ -1218,7 +1171,6 @@ export function TopicalMaker({ units }: { units: TopicalUnitOption[] }) {
                     : sort === "spec"
                       ? "specification order"
                       : null,
-                difficulty.length < 3 ? `${difficulty.join(" + ")} only` : null,
                 strict ? "strict mode" : null,
                 randomise ? "random set" : null,
               ]
