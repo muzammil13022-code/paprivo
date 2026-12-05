@@ -5,7 +5,6 @@ import catalog from "@/data/topical-catalog.json";
 import {
   matchQuestions,
   paperLabel,
-  type TopicalDifficulty,
   type TopicalQuestion,
   type TopicalSelection,
   type TopicalUnitIndex,
@@ -19,7 +18,6 @@ export const metadata: Metadata = {
 };
 
 const SESSIONS = ["January", "June", "October"];
-const LEVELS: TopicalDifficulty[] = ["Easy", "Medium", "Hard"];
 
 type RawParams = Record<string, string | string[] | undefined>;
 
@@ -28,7 +26,6 @@ function limits(selection: TopicalSelection): string[] {
   const parts: string[] = [];
   if (selection.questionTarget) parts.push(`${selection.questionTarget} questions`);
   if (selection.markTarget) parts.push(`${selection.markTarget} marks`);
-  if (selection.difficulty?.length) parts.push(selection.difficulty.join(" and "));
   if (selection.strict) parts.push("strict mode");
   if (selection.randomise) parts.push("a random draw");
   return parts;
@@ -123,10 +120,6 @@ export default async function SavedTopicalPage({
     strict: params.get("strict") === "1",
     randomise: params.get("random") === "1",
     seed: Number(params.get("seed")) || 0,
-    difficulty: (params.get("difficulty") ?? "")
-      .split(",")
-      .map((level) => level.trim())
-      .filter((level): level is TopicalDifficulty => LEVELS.includes(level as TopicalDifficulty)),
     quotas,
   };
 

@@ -154,8 +154,6 @@ export interface TopicalSelection {
   questionTarget?: number;
   /** Keep only questions that sit wholly inside the picks (strict mode). */
   strict?: boolean;
-  /** Keep only questions tagged with one of these difficulties. */
-  difficulty?: TopicalDifficulty[];
   /**
    * Keep only questions worth at least this many marks (0 = no floor), so a
    * pack can hold the 1-3 mark recall questions on their own.
@@ -222,7 +220,6 @@ export function matchQuestions(index: TopicalUnitIndex, selection: TopicalSelect
   const keys = [...selection.topics, ...(selection.points ?? [])];
 
   const strict = selection.strict === true;
-  const levels = new Set(selection.difficulty ?? []);
   const search = searchWords(selection.search ?? "");
   const hits: Hit[] = [];
   for (const paper of newestFirst(index.papers)) {
@@ -236,15 +233,6 @@ export function matchQuestions(index: TopicalUnitIndex, selection: TopicalSelect
         ...(question.points ?? []).filter((p) => wantedPoints.has(p)),
       ];
       if (hitKeys.length === 0) continue;
-      // Choosing all three levels is the maker's "Select all" and filters
-      // nothing; one or two levels keep only those tags.
-      if (
-        levels.size > 0 &&
-        levels.size < 3 &&
-        (!question.difficulty || !levels.has(question.difficulty))
-      ) {
-        continue;
-      }
       // A question's own mark tariff, filtered before any cap: a 6-mark
       // extended response never slips into a 1-3 mark recall pack.
       const minMarks = selection.minMarks ?? 0;
