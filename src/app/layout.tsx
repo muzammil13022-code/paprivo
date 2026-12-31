@@ -5,6 +5,7 @@ import Image from "next/image";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
 import { UserStateProvider } from "@/lib/state";
+import { Analytics } from "@vercel/analytics/next";
 
 /* Display: tight, squared grotesque for cover titles and section heads. */
 const display = Familjen_Grotesk({
@@ -135,6 +136,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </div>
           </footer>
         </UserStateProvider>
+        <Analytics />
       </body>
     </html>
   );
